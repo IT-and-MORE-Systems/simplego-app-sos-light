@@ -1,0 +1,46 @@
+# Development
+
+## Build and test
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+The first configure fetches LVGL 9.6.0 (a shallow git clone). To use a local copy: `-DFETCHCONTENT_SOURCE_DIR_LVGL=/path/to/lvgl -DFETCHCONTENT_FULLY_DISCONNECTED=ON`.
+
+Core only, without LVGL: `cmake -S . -B build -DSOS_BUILD_UI=OFF`.
+
+On Windows, MinGW-w64 GCC with Ninja works: `cmake -S . -B build -G Ninja`.
+
+Two tests run:
+
+| Test | What it does |
+|---|---|
+| `core` | `sos_tests`: Morse table against the ITU vectors, timing unit by unit, flash rate, signal player, power profiles and restore on every stop path against a fake host, brightness, gestures, texts. `--table FILE` writes every row as a markdown table |
+| `ui_scenario` | `sos_render`: renders every screen in English and German to PNG, taps and holds on the real widgets, checks the gestures |
+
+## Screenshots
+
+`sos_render OUTPUT_DIR` writes `en-*.png` and `de-*.png` (480 x 800): idle on both tabs, a refused character, a 64 character text, the profile choice, one flash on and one flash off. The committed set is in [screens/](screens/).
+
+## Regenerating assets
+
+The generated files are committed. The scripts make them reproducible:
+
+```sh
+pip install -r tools/requirements.txt
+python tools/gen_lens.py       # assets/lens.png
+python tools/gen_icons.py      # assets/icons/*.png
+python tools/gen_assets.py     # ui/images/*.c from the PNGs
+
+npm install lv_font_conv@1.5.3
+python tools/gen_fonts.py FONT_DIR node_modules/.bin/lv_font_conv   # ui/fonts/*.c, Inter
+```
+
+`FONT_DIR` holds `Inter-Regular.ttf`, `Inter-Medium.ttf`, `Inter-SemiBold.ttf` and `Inter-LICENSE.txt` from https://github.com/rsms/inter.
+
+## On the device (later)
+
+The firmware builds `core/` and `ui/` (without `sos_dock_mock.c`) as an ESP-IDF component, implements `sos_host_t` on top of the broker, calls `sos_app_go_down` and `sos_app_go_up` from the Dock's GO, and calls `sos_app_on_close`, `sos_app_on_lock` and `sos_app_on_error` from the App manager. LVGL 9.6.0 is the version the Phone locks.
