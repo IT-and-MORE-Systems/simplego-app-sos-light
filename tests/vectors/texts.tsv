@@ -1,0 +1,19 @@
+# key<TAB>EN<TAB>DE : transcribed from the briefing's text table (Apps 04, section 3)
+title	SOS Light	SOS Light
+ready	Ready to signal	Bereit zum Signal
+no_internet	No internet needed	Kein Internet nötig
+tab_sos	SOS	SOS
+tab_custom	Custom Morse	Eigener Morsetext
+brightness	Brightness	Helligkeit
+power_profile	Power profile	Energieprofil
+profile_normal	Normal	Normal
+profile_normal_line	Everything keeps running	Alles läuft weiter
+profile_saver	Saver	Sparen
+profile_saver_line	Pauses background apps	Pausiert Hintergrund-Apps
+profile_reserve	Reserve	Reserve
+profile_reserve_line	Pauses radios and background apps	Pausiert Funk und Hintergrund-Apps
+reserve_offline_note	No messages arrive while you signal.	Während des Signals kommen keine Nachrichten an.
+hold_go	Hold GO to signal	GO halten zum Signalisieren
+light_only	Light only. No emergency call.	Nur Licht. Kein Notruf.
+stop_hint	Tap GO to stop	GO antippen zum Beenden
+refused_char	This character has no Morse code.	Dieses Zeichen hat keinen Morsecode.

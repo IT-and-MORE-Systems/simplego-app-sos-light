@@ -1,0 +1,36 @@
+# Characters that have NO code in ITU-R M.1677-1 and must be refused.
+# One per line. Includes characters that other Morse tables define
+# (exclamation mark, semicolon, underscore, ampersand, dollar, German
+# umlauts and sharp s) and typographic quotes.
+!
+;
+_
+&
+$
+#
+%
+*
+<
+>
+[
+]
+{
+}
+|
+\
+^
+~
+`
+ä
+ö
+ü
+ß
+å
+ñ
+ç
+€
+’
+“
+”
+–
+😀

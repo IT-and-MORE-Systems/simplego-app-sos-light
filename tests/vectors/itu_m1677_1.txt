@@ -1,0 +1,57 @@
+# ITU-R M.1677-1 (10/2009), Annex 1, Part I, section 1.1: transcribed by hand
+# from the Recommendation's own tables (not generated from our code).
+# Format: <character> <signals, '.' dot and '-' dash, spaces ignored>
+# Letters (1.1.1)
+a . -
+b - . . .
+c - . - .
+d - . .
+e .
+é . . - . .
+f . . - .
+g - - .
+h . . . .
+i . .
+j . - - -
+k - . -
+l . - . .
+m - -
+n - .
+o - - -
+p . - - .
+q - - . -
+r . - .
+s . . .
+t -
+u . . -
+v . . . -
+w . - -
+x - . . -
+y - . - -
+z - - . .
+# Figures (1.1.2)
+1 . - - - -
+2 . . - - -
+3 . . . - -
+4 . . . . -
+5 . . . . .
+6 - . . . .
+7 - - . . .
+8 - - - . .
+9 - - - - .
+0 - - - - -
+# Punctuation marks and miscellaneous signs (1.1.3)
+. . - . - . -
+, - - . . - -
+: - - - . . .
+? . . - - . .
+' . - - - - .
+- - . . . . -
+/ - . . - .
+( - . - - .
+) - . - - . -
+" . - . . - .
+= - . . . -
++ . - . - .
+× - . . -
+@ . - - . - .
