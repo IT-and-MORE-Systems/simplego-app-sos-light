@@ -156,6 +156,26 @@ static void scenario(sos_lang_t lang)
           "starts on SOS, 80 %, Normal");
     shot("01-sos-idle");
 
+    /* the hold line fills with gold from left to right during the hold */
+    check(sos_ui_hold_fill_permille() == 0, "idle: the hold line is not filled");
+    press(gx, gy);
+    int f1 = sos_ui_hold_fill_permille();
+    step(240);
+    int f2 = sos_ui_hold_fill_permille();
+    step(250);
+    int f3 = sos_ui_hold_fill_permille();
+    printf("  (hold fill after 60 / 300 / 550 ms: %d / %d / %d permille)\n", f1, f2, f3);
+    check(f1 < f2 && f2 < f3, "the fill grows while GO is held");
+    check(f2 > 150 && f2 < 450 && f3 > 400 && f3 < 700, "the fill follows the 1 s hold (about 25 % at 0.3 s, 50 % at 0.55 s)");
+    release();
+    check(!sos_app_signalling(&g_app), "released early: no signal");
+    check(sos_ui_hold_fill_permille() == 0, "released early: the fill is empty again at once");
+    press(gx, gy);
+    step(SOS_HOLD_MS - 120);
+    check(sos_ui_hold_fill_permille() > 800, "shortly before the end the fill is nearly full");
+    release();
+    check(sos_ui_hold_fill_permille() == 0 && !sos_app_signalling(&g_app), "released again just before the end: empty, still no signal");
+
     /* 2. custom tab */
     tap(332, 98);
     check(g_app.tab == SOS_TAB_CUSTOM, "tap on the Custom Morse tab switches to it");
