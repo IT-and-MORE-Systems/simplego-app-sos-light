@@ -74,8 +74,12 @@ sos_filter_t sos_app_filter_insert(sos_app_t *a, const char *ins, size_t chars_n
     size_t n = 0;
     while (pos < len) {
         uint32_t cp;
+        size_t at = pos;
         if (sos_utf8_next(ins, len, &pos, &cp) != 0) return SOS_FILTER_BAD_UTF8;
         if (!sos_char_ok(cp)) {
+            size_t clen = pos - at;           /* the hint names the character */
+            memcpy(a->refused_ch, ins + at, clen);
+            a->refused_ch[clen] = 0;
             a->hint_refused = true;           /* visible, never silent */
             changed(a);
             return SOS_FILTER_BAD_CHAR;
@@ -94,6 +98,7 @@ sos_text_status_t sos_app_set_text(sos_app_t *a, const char *text)
 {
     sos_text_check_t c = sos_text_check(text);
     a->custom_valid = false;
+    a->start_refused_empty = false;      /* typing answers the amber frame */
     if (c.status == SOS_TEXT_OK || c.status == SOS_TEXT_EMPTY) {
         size_t len = strlen(text);
         memcpy(a->text, text, len + 1);

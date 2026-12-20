@@ -37,7 +37,8 @@ extern "C" {
 #define SOS_TEXT_MAX_BYTES     (SOS_TEXT_MAX_CHARS * 4 + 1)
 
 /* A sequence is a list of segments: bit 7 = on, bits 0..6 = units.
- * Worst case per character: 6 marks + 5 mark gaps + 1 letter gap. */
+ * Worst case per character: 6 marks + 5 mark gaps + 1 letter gap (the full
+ * stop; the sharp s is as long: two S with a letter gap between). */
 #define SOS_SEG_ON             0x80u
 #define SOS_SEG_UNITS(s)       ((unsigned)((s) & 0x7Fu))
 #define SOS_SEG_IS_ON(s)       (((s) & SOS_SEG_ON) != 0u)
@@ -64,9 +65,18 @@ typedef struct {
     size_t   chars;          /* characters counted so far                  */
 } sos_text_check_t;
 
-/* Morse pattern of one code point as ".-" text, or NULL if it has no code.
+/* Morse pattern of one code point as ".-" text, or NULL if it has no code
+ * in the ITU table (the umlauts have none: see sos_translit).
  * Letters are case-insensitive. The space has no pattern (it is a word gap). */
 const char *sos_morse_lookup(uint32_t cp);
+
+/* The letters that are sent as two: a, o, u with umlaut and the sharp s, in
+ * both cases, as "AE", "OE", "UE", "SS". NULL for every other code point. */
+const char *sos_translit(uint32_t cp);
+
+/* The distinct transliterated characters of a text, in order of first
+ * appearance (at most max); returns how many. For the note under the field. */
+size_t sos_translit_chars(const char *utf8, uint32_t *cps, size_t max);
 
 /* Decode one UTF-8 character at s[*pos]; advances *pos. 0 on success. */
 int sos_utf8_next(const char *s, size_t len, size_t *pos, uint32_t *cp);
@@ -75,7 +85,8 @@ int sos_utf8_next(const char *s, size_t len, size_t *pos, uint32_t *cp);
  * A character without a code is reported, never dropped. */
 sos_text_check_t sos_text_check(const char *utf8);
 
-/* Is this one character acceptable as input (table character or space)? */
+/* Is this one character acceptable as input (table character, a letter that
+ * is transliterated, or a space)? */
 bool sos_char_ok(uint32_t cp);
 
 /* The distress prosign ...---... as one character (no letter gaps). */

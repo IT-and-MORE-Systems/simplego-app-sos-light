@@ -36,6 +36,7 @@ typedef struct {
     char           text[SOS_TEXT_MAX_BYTES];
     size_t         text_chars;
     bool           hint_refused;      /* the refused-character hint is shown */
+    char           refused_ch[5];     /* the refused character (UTF-8), for the hint */
     sos_seq_t      seq_sos;
     sos_seq_t      seq_custom;
     bool           custom_valid;      /* seq_custom holds a sendable text    */

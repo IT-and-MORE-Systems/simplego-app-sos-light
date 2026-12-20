@@ -61,9 +61,37 @@ const char *sos_morse_lookup(uint32_t cp)
     return NULL;
 }
 
+/* German letters that are not in the ITU table are sent as the two letters
+ * they are written as: ae, oe, ue, ss (upper and lower case alike). */
+const char *sos_translit(uint32_t cp)
+{
+    switch (cp) {
+    case 0x00E4: case 0x00C4: return "AE";
+    case 0x00F6: case 0x00D6: return "OE";
+    case 0x00FC: case 0x00DC: return "UE";
+    case 0x00DF: case 0x1E9E: return "SS";
+    default: return NULL;
+    }
+}
+
+size_t sos_translit_chars(const char *utf8, uint32_t *cps, size_t max)
+{
+    size_t len = utf8 ? strlen(utf8) : 0, pos = 0, n = 0;
+    while (pos < len && n < max) {
+        uint32_t cp;
+        if (sos_utf8_next(utf8, len, &pos, &cp) != 0) break;
+        if (!sos_translit(cp)) continue;
+        bool seen = false;
+        for (size_t i = 0; i < n; i++)
+            if (cps[i] == cp) seen = true;
+        if (!seen) cps[n++] = cp;
+    }
+    return n;
+}
+
 bool sos_char_ok(uint32_t cp)
 {
-    return cp == ' ' || sos_morse_lookup(cp) != NULL;
+    return cp == ' ' || sos_morse_lookup(cp) != NULL || sos_translit(cp) != NULL;
 }
 
 int sos_utf8_next(const char *s, size_t len, size_t *pos, uint32_t *cp)
@@ -115,7 +143,7 @@ sos_text_check_t sos_text_check(const char *utf8)
             return r;
         }
         if (cp == ' ') continue;
-        if (sos_morse_lookup(cp) == NULL) {
+        if (sos_morse_lookup(cp) == NULL && sos_translit(cp) == NULL) {
             r.status = SOS_TEXT_BAD_CHAR;
             r.offset = at;
             r.cp = cp;
@@ -170,10 +198,18 @@ sos_text_status_t sos_seq_build_text(sos_seq_t *q, const char *utf8)
             if (pending) pending = SOS_GAP_WORD_UNITS;   /* spaces collapse */
             continue;
         }
-        const char *code = sos_morse_lookup(cp);
-        if (pending && !emit(q, false, pending)) goto overflow;
-        if (!emit_code(q, code)) goto overflow;
-        pending = SOS_GAP_LETTER_UNITS;
+        /* a character is one code, or two letters with a letter gap */
+        const char *tl = sos_translit(cp);
+        char two[2] = { 0, 0 };
+        size_t k = 0, nk = tl ? 2 : 1;
+        if (tl) { two[0] = tl[0]; two[1] = tl[1]; }
+        for (; k < nk; k++) {
+            const char *code = tl ? sos_morse_lookup((uint32_t)(unsigned char)two[k])
+                                  : sos_morse_lookup(cp);
+            if (pending && !emit(q, false, pending)) goto overflow;
+            if (!emit_code(q, code)) goto overflow;
+            pending = SOS_GAP_LETTER_UNITS;
+        }
     }
     q->repeat_units = SOS_REPEAT_CUSTOM_UNITS;
     return SOS_TEXT_OK;
