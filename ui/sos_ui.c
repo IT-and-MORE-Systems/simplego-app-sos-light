@@ -357,7 +357,9 @@ static void build_settings(void)
     /* the hold fill: a gold copy of the line, shown from the left up to the
      * hold's progress (the clip box grows, the text inside stays put) */
     U.hold_clip = mk_box(a, 0, 0, 0, 0);
-    U.hold_fill = mk_label(U.hold_clip, &sos_font_inter_500_28, SOS_C_GOLD_TOP);
+    /* the fill is the rim gold; GO keeps its lighter gold, so the word stays readable */
+    U.hold_fill = mk_label(U.hold_clip, &sos_font_inter_500_28, SOS_C_GOLD);
+    lv_label_set_recolor(U.hold_fill, true);
     lv_obj_set_pos(U.hold_fill, 0, 0);
     U.light = mk_label(a, &sos_font_inter_400_18, SOS_C_TEXT_SECOND);
 }
@@ -569,7 +571,7 @@ static void refresh_settings(void)
     lv_obj_set_width(U.hold, SOS_SCREEN_W);
     lv_obj_set_style_text_align(U.hold, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_pos(U.hold, 0, Y_HOLD_CY - lh(&sos_font_inter_500_28) / 2);
-    lv_label_set_text(U.hold_fill, tr(SOS_T_HOLD_GO));
+    set_hold_text(U.hold_fill, tr(SOS_T_HOLD_GO));
     lv_obj_update_layout(U.hold_fill);
     U.hold_tw = lv_obj_get_width(U.hold_fill);
     lv_obj_set_pos(U.hold_clip, (SOS_SCREEN_W - U.hold_tw) / 2, Y_HOLD_CY - lh(&sos_font_inter_500_28) / 2);

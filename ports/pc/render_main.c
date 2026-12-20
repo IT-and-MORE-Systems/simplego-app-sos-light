@@ -167,6 +167,20 @@ static void scenario(sos_lang_t lang)
     printf("  (hold fill after 60 / 300 / 550 ms: %d / %d / %d permille)\n", f1, f2, f3);
     check(f1 < f2 && f2 < f3, "the fill grows while GO is held");
     check(f2 > 150 && f2 < 450 && f3 > 400 && f3 < 700, "the fill follows the 1 s hold (about 25 % at 0.3 s, 50 % at 0.55 s)");
+    {
+        /* the fill is the rim gold #D4AF37, GO keeps #EACB6B: both colours are in the line */
+        int rim = 0, go = 0;
+        lv_refr_now(NULL);
+        for (int y = 614; y < 642; y++)
+            for (int x = 0; x < W; x++) {
+                const uint8_t *px = g_buf + ((size_t)y * W + (size_t)x) * 4;   /* B G R X */
+                int r = px[2], g = px[1], b = px[0];
+                if (abs(r - 0xD4) < 12 && abs(g - 0xAF) < 12 && abs(b - 0x37) < 12) rim++;
+                if (abs(r - 0xEA) < 12 && abs(g - 0xCB) < 12 && abs(b - 0x6B) < 12) go++;
+            }
+        printf("  (hold line pixels: %d in the rim gold, %d in GO's gold)\n", rim, go);
+        check(rim > 40 && go > 40, "the fill is the rim gold #D4AF37 and the word GO keeps its lighter gold, so it stays readable");
+    }
     release();
     check(!sos_app_signalling(&g_app), "released early: no signal");
     check(sos_ui_hold_fill_permille() == 0, "released early: the fill is empty again at once");
