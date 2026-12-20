@@ -45,7 +45,8 @@ typedef struct {
     lv_obj_t *card, *ta, *counter, *hint, *note, *pat_custom;
     lv_obj_t *br_lbl, *br_val, *ruler, *sun, *div2;
     lv_obj_t *pw_row, *pw_icon, *pw_title, *pw_line, *pw_val, *pw_chev;
-    lv_obj_t *hold, *light;
+    lv_obj_t *hold, *hold_clip, *hold_fill, *light;
+    int hold_tw;                     /* width of the hold line's text, px */
     /* profile choice */
     lv_obj_t *menu_dim, *menu_card, *menu_title;
     lv_obj_t *menu_row[SOS_PROFILE_COUNT], *menu_name[SOS_PROFILE_COUNT];
@@ -226,10 +227,21 @@ static void on_change(void *ctx)
     sos_ui_refresh();
 }
 
+/* "Hold GO to signal" fills with gold from left to right while GO is held
+ * (0 to SOS_HOLD_MS), and is empty again the moment GO is let go early */
+static void hold_fill_update(void)
+{
+    unsigned held = sos_app_go_progress(U.app);
+    int w = U.hold_tw * (int)held / (int)SOS_HOLD_MS;
+    if (w > U.hold_tw) w = U.hold_tw;
+    if (lv_obj_get_width(U.hold_clip) != w) lv_obj_set_width(U.hold_clip, w);
+}
+
 static void timer_cb(lv_timer_t *t)
 {
     (void)t;
     sos_app_poll(U.app);
+    hold_fill_update();
 }
 
 /* ---- construction ------------------------------------------------------- */
@@ -342,6 +354,11 @@ static void build_settings(void)
 
     U.hold = mk_label(a, &sos_font_inter_500_28, SOS_C_TEXT);
     lv_label_set_recolor(U.hold, true);
+    /* the hold fill: a gold copy of the line, shown from the left up to the
+     * hold's progress (the clip box grows, the text inside stays put) */
+    U.hold_clip = mk_box(a, 0, 0, 0, 0);
+    U.hold_fill = mk_label(U.hold_clip, &sos_font_inter_500_28, SOS_C_GOLD_TOP);
+    lv_obj_set_pos(U.hold_fill, 0, 0);
     U.light = mk_label(a, &sos_font_inter_400_18, SOS_C_TEXT_SECOND);
 }
 
@@ -552,6 +569,12 @@ static void refresh_settings(void)
     lv_obj_set_width(U.hold, SOS_SCREEN_W);
     lv_obj_set_style_text_align(U.hold, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_pos(U.hold, 0, Y_HOLD_CY - lh(&sos_font_inter_500_28) / 2);
+    lv_label_set_text(U.hold_fill, tr(SOS_T_HOLD_GO));
+    lv_obj_update_layout(U.hold_fill);
+    U.hold_tw = lv_obj_get_width(U.hold_fill);
+    lv_obj_set_pos(U.hold_clip, (SOS_SCREEN_W - U.hold_tw) / 2, Y_HOLD_CY - lh(&sos_font_inter_500_28) / 2);
+    lv_obj_set_height(U.hold_clip, lh(&sos_font_inter_500_28));
+    hold_fill_update();
     lv_label_set_text(U.light, tr(SOS_T_LIGHT_ONLY));
     lv_obj_set_width(U.light, SOS_SCREEN_W);
     lv_obj_set_style_text_align(U.light, LV_TEXT_ALIGN_CENTER, 0);
@@ -624,6 +647,12 @@ lv_obj_t *sos_ui_textarea(void) { return U.ta; }
 bool sos_ui_menu_open(void) { return U.menu_is_open; }
 bool sos_ui_flash_visible(void) { return !lv_obj_has_flag(U.flash, LV_OBJ_FLAG_HIDDEN); }
 bool sos_ui_flash_is_white(void) { return U.flash_white; }
+/* how much of the hold line is filled, 0..1000 (of its text width) */
+int sos_ui_hold_fill_permille(void)
+{
+    return U.hold_tw ? lv_obj_get_width(U.hold_clip) * 1000 / U.hold_tw : 0;
+}
+
 bool sos_ui_translit_note_visible(void) { return !lv_obj_has_flag(U.note, LV_OBJ_FLAG_HIDDEN); }
 
 int sos_ui_pattern_rows(void) { return sos_pattern_rows(U.pat_custom); }

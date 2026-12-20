@@ -32,6 +32,7 @@ void sos_ui_refresh(void);
 lv_obj_t *sos_ui_textarea(void);
 bool      sos_ui_menu_open(void);
 bool      sos_ui_flash_visible(void);
+int       sos_ui_hold_fill_permille(void);      /* the gold fill of "Hold GO to signal", 0..1000 */
 bool      sos_ui_translit_note_visible(void);   /* the note under the field */
 bool      sos_ui_flash_is_white(void);
 int       sos_ui_pattern_rows(void);
