@@ -42,7 +42,7 @@ typedef struct {
     lv_obj_t *chev, *title, *dot, *st1, *st2, *div1;
     lv_obj_t *tab[2], *tab_ul;
     lv_obj_t *lens, *pat_sos;
-    lv_obj_t *card, *ta, *counter, *hint, *pat_custom;
+    lv_obj_t *card, *ta, *counter, *hint, *note, *pat_custom;
     lv_obj_t *br_lbl, *br_val, *ruler, *sun, *div2;
     lv_obj_t *pw_row, *pw_icon, *pw_title, *pw_line, *pw_val, *pw_chev;
     lv_obj_t *hold, *light;
@@ -230,7 +230,6 @@ static void timer_cb(lv_timer_t *t)
 {
     (void)t;
     sos_app_poll(U.app);
-    sos_dock_mock_set_progress((int)sos_app_go_progress(U.app));
 }
 
 /* ---- construction ------------------------------------------------------- */
@@ -314,6 +313,7 @@ static void build_custom_tab(void)
     U.counter = mk_label(U.card, &sos_font_inter_500_14, SOS_C_TEXT_DISABLED);
 
     U.hint = mk_label(a, &sos_font_inter_500_15, SOS_C_WARNING);
+    U.note = mk_label(a, &sos_font_inter_500_15, SOS_C_TEXT_SECOND);
     U.pat_custom = sos_pattern_create(a, CONTENT_W, CUSTOM_PAT_H);
     lv_obj_set_pos(U.pat_custom, SOS_MARGIN, CUSTOM_PAT_Y);
 }
@@ -491,10 +491,35 @@ static void refresh_custom(void)
     lv_obj_update_layout(U.counter);
     lv_obj_set_pos(U.counter, CONTENT_W - 20 - lv_obj_get_width(U.counter), CUSTOM_CARD_H - 34);
 
-    lv_label_set_text(U.hint, tr(SOS_T_REFUSED_CHAR));
+    /* the refused-character hint names the character: "!" has no Morse code */
+    char hint[96];
+    sos_fmt(hint, sizeof hint, tr(SOS_T_REFUSED_CHAR), app->refused_ch, NULL);
+    lv_label_set_text(U.hint, hint);
     at_left(U.hint, SOS_MARGIN + 4, CUSTOM_HINT_CY);
     if (app->hint_refused) lv_obj_remove_flag(U.hint, LV_OBJ_FLAG_HIDDEN);
     else lv_obj_add_flag(U.hint, LV_OBJ_FLAG_HIDDEN);
+
+    /* the note under the field for a transliterated letter: "ä is sent as AE"
+     * (up to two letters named; the hint, when it is up, takes the place) */
+    uint32_t cps[3];
+    size_t nc = sos_translit_chars(app->text, cps, 3);
+    char note[160] = "";
+    for (size_t i = 0; i < nc && i < 2; i++) {
+        char ch[5] = { 0 };
+        size_t o = 0;
+        uint32_t c = cps[i];
+        if (c < 0x800) { ch[o++] = (char)(0xC0 | (c >> 6)); ch[o++] = (char)(0x80 | (c & 0x3F)); }
+        else { ch[o++] = (char)(0xE0 | (c >> 12)); ch[o++] = (char)(0x80 | ((c >> 6) & 0x3F)); ch[o++] = (char)(0x80 | (c & 0x3F)); }
+        char one[64];
+        sos_fmt(one, sizeof one, tr(SOS_T_TRANSLIT_NOTE), ch, sos_translit(c));
+        if (i) strncat(note, "  \xC2\xB7  ", sizeof note - strlen(note) - 1);
+        strncat(note, one, sizeof note - strlen(note) - 1);
+    }
+    if (nc > 2) strncat(note, " \xE2\x80\xA6", sizeof note - strlen(note) - 1);
+    lv_label_set_text(U.note, note);
+    at_left(U.note, SOS_MARGIN + 4, CUSTOM_HINT_CY);
+    if (nc && !app->hint_refused) lv_obj_remove_flag(U.note, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(U.note, LV_OBJ_FLAG_HIDDEN);
 
     /* a hold on an empty text: the field's frame turns amber */
     bool warn = app->start_refused_empty;
@@ -570,6 +595,7 @@ void sos_ui_refresh(void)
         lv_obj_remove_flag(U.pat_sos, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(U.card, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(U.hint, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(U.note, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(U.pat_custom, LV_OBJ_FLAG_HIDDEN);
         sos_pattern_set(U.pat_sos, &app->seq_sos, 11);
     }
@@ -598,5 +624,7 @@ lv_obj_t *sos_ui_textarea(void) { return U.ta; }
 bool sos_ui_menu_open(void) { return U.menu_is_open; }
 bool sos_ui_flash_visible(void) { return !lv_obj_has_flag(U.flash, LV_OBJ_FLAG_HIDDEN); }
 bool sos_ui_flash_is_white(void) { return U.flash_white; }
+bool sos_ui_translit_note_visible(void) { return !lv_obj_has_flag(U.note, LV_OBJ_FLAG_HIDDEN); }
+
 int sos_ui_pattern_rows(void) { return sos_pattern_rows(U.pat_custom); }
 int sos_ui_pattern_unit(void) { return sos_pattern_unit(U.pat_custom); }
