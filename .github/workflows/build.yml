@@ -14,6 +14,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - name: Python for the Dock check
+        run: sudo apt-get update && sudo apt-get install -y python3-numpy python3-pil
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - name: Build
@@ -25,7 +27,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: screens
-          path: build/shots/*.png
+          path: |
+            build/shots/*.png
+            build/dockcheck/*
           if-no-files-found: ignore
 
   windows-mingw:
@@ -44,6 +48,9 @@ jobs:
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-python
+            mingw-w64-ucrt-x86_64-python-numpy
+            mingw-w64-ucrt-x86_64-python-pillow
       - name: Configure
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
       - name: Build
