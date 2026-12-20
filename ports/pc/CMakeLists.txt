@@ -10,4 +10,21 @@ if(SOS_BUILD_TESTS)
     # fails if a gesture does not do what the design says
     add_test(NAME ui_scenario
         COMMAND sos_render ${CMAKE_BINARY_DIR}/shots)
+    set_tests_properties(ui_scenario PROPERTIES FIXTURES_SETUP shots)
+
+    # the mock Dock measured against the Dock reference, if Python with numpy
+    # and Pillow is there (tools/check_dock.py)
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+        execute_process(COMMAND ${Python3_EXECUTABLE} -c "import numpy, PIL"
+            RESULT_VARIABLE SOS_PY_IMPORT OUTPUT_QUIET ERROR_QUIET)
+        if(SOS_PY_IMPORT EQUAL 0)
+            add_test(NAME dock_values
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/check_dock.py
+                        ${CMAKE_BINARY_DIR}/shots ${CMAKE_BINARY_DIR}/dockcheck)
+            set_tests_properties(dock_values PROPERTIES FIXTURES_REQUIRED shots)
+        else()
+            message(STATUS "numpy or Pillow missing: the dock_values test is not added")
+        endif()
+    endif()
 endif()

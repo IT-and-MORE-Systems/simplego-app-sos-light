@@ -70,21 +70,23 @@ static void step(uint32_t ms)
     }
 }
 
-static void shot(const char *name)
+/* the rows y0 .. y0 + h - 1 of the screen, the whole width */
+static void shot_rows(const char *name, int y0, int h)
 {
     char path[512];
     lv_refr_now(NULL);
     static uint8_t rgba[W * H * 4];
-    for (int i = 0; i < W * H; i++) {
-        rgba[i * 4 + 0] = g_buf[i * 4 + 2];
-        rgba[i * 4 + 1] = g_buf[i * 4 + 1];
-        rgba[i * 4 + 2] = g_buf[i * 4 + 0];
+    for (int i = 0; i < W * h; i++) {
+        const uint8_t *src = g_buf + ((size_t)y0 * W + (size_t)i) * 4;
+        rgba[i * 4 + 0] = src[2];
+        rgba[i * 4 + 1] = src[1];
+        rgba[i * 4 + 2] = src[0];
         rgba[i * 4 + 3] = 255;
     }
     snprintf(path, sizeof path, "%s/%s-%s.png", g_dir, g_prefix, name);
     unsigned char *png = NULL;
     size_t png_n = 0;
-    unsigned err = lodepng_encode32(&png, &png_n, rgba, W, H);
+    unsigned err = lodepng_encode32(&png, &png_n, rgba, W, h);
     FILE *f = err ? NULL : fopen(path, "wb");
     bool ok = f && fwrite(png, 1, png_n, f) == png_n;
     if (f) fclose(f);
@@ -92,6 +94,8 @@ static void shot(const char *name)
     printf("  shot: %s%s\n", path, ok ? "" : " (WRITE FAILED)");
     if (!ok) g_fails++;
 }
+
+static void shot(const char *name) { shot_rows(name, 0, H); }
 
 static void press(int x, int y) { g_ptr.x = x; g_ptr.y = y; g_ptr.down = true; step(60); }
 static void release(void) { g_ptr.down = false; step(60); }
@@ -112,6 +116,31 @@ static void build(sos_lang_t lang)
     /* a steady caret for the pictures */
     lv_obj_set_style_anim_duration(sos_ui_textarea(), 0, LV_PART_CURSOR);
     step(100);
+}
+
+/* The Dock alone, on a black screen: the picture that tools/check_dock.py
+ * measures against the reference values. 20 rows above the Dock are kept
+ * (GO's glow reaches into them). */
+#define DOCK_MARGIN_ROWS 20
+static void dock_alone(void)
+{
+    g_prefix = "dock";
+    printf("== dock alone\n");
+    lv_obj_t *scr = lv_screen_active();
+    lv_obj_clean(scr);
+    lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
+    (void)sos_dock_mock_bg(scr);
+    sos_dock_cbs_t cbs = { NULL, NULL, NULL };
+    sos_dock_mock_controls(scr, &cbs);
+    step(50);
+    int gx, gy;
+    sos_dock_mock_go_center(&gx, &gy);
+    shot_rows("alone", SOS_AREA_H - DOCK_MARGIN_ROWS, SOS_DOCK_H + DOCK_MARGIN_ROWS);
+    press(gx, gy);
+    shot_rows("alone-pressed", SOS_AREA_H - DOCK_MARGIN_ROWS, SOS_DOCK_H + DOCK_MARGIN_ROWS);
+    release();
+    check(true, "the Dock alone is rendered (at rest and with GO pressed)");
 }
 
 static void scenario(sos_lang_t lang)
@@ -153,12 +182,25 @@ static void scenario(sos_lang_t lang)
     check(strcmp(lv_textarea_get_text(sos_ui_textarea()), "SOS 12 HELP") == 0, "'!' is refused: the field keeps its text");
     check(g_app.hint_refused, "'!' is refused: the hint is shown");
     shot("05-custom-refused");
-    lv_textarea_add_text(sos_ui_textarea(), "\xC3\xA4");
-    check(strcmp(lv_textarea_get_text(sos_ui_textarea()), "SOS 12 HELP") == 0 && g_app.hint_refused,
-          "'ä' is refused too");
+    lv_textarea_add_text(sos_ui_textarea(), "\xC3\xA5");
+    check(strcmp(lv_textarea_get_text(sos_ui_textarea()), "SOS 12 HELP") == 0 && g_app.hint_refused &&
+          strcmp(g_app.refused_ch, "\xC3\xA5") == 0, "'å' is refused too, and the hint names it");
     lv_textarea_add_text(sos_ui_textarea(), "A");
     check(!g_app.hint_refused, "the next accepted character takes the hint away");
     lv_textarea_delete_char(sos_ui_textarea());
+
+    /* the German letters are accepted and sent as two letters; a note says so */
+    lv_textarea_set_text(sos_ui_textarea(), "");
+    lv_textarea_add_text(sos_ui_textarea(), "Gr\xC3\xBC\xC3\x9F" "e aus Bonn");
+    step(50);
+    check(strcmp(g_app.text, "Gr\xC3\xBC\xC3\x9F" "e aus Bonn") == 0 && g_app.custom_valid && !g_app.hint_refused,
+          "'ü' and 'ß' are accepted");
+    check(sos_ui_translit_note_visible(), "the note under the field is shown");
+    shot("14-custom-translit");
+    lv_textarea_set_text(sos_ui_textarea(), "");
+    lv_textarea_add_text(sos_ui_textarea(), "SOS 12 HELP");
+    step(50);
+    check(!sos_ui_translit_note_visible(), "no German letter in the text: no note");
 
     /* a 64 character message: the longest, wrapped and scaled */
     lv_textarea_set_text(sos_ui_textarea(), "");
@@ -260,6 +302,7 @@ int main(int argc, char **argv)
     lv_indev_set_type(in, LV_INDEV_TYPE_POINTER);
     lv_indev_set_read_cb(in, ptr_read);
 
+    dock_alone();
     scenario(SOS_LANG_EN);
     scenario(SOS_LANG_DE);
 
