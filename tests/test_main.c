@@ -25,6 +25,7 @@ int main(int argc, char **argv)
     test_brightness();
     test_app();
     test_i18n();
+    test_translit();
     if (g_table) fclose(g_table);
     printf("%d checks, %d failed\n", g_checks, g_fails);
     return g_fails ? 1 : 0;

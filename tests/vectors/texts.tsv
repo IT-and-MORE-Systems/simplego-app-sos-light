@@ -1,4 +1,4 @@
-# key<TAB>EN<TAB>DE : transcribed from the briefing's text table (Apps 04, section 3)
+# key<TAB>EN<TAB>DE : transcribed from the briefing's text table (Apps 04, section 3); refused_char changed on 2026-12-20: it names the character (%s)
 title	SOS Light	SOS Light
 ready	Ready to signal	Bereit zum Signal
 no_internet	No internet needed	Kein Internet nötig
@@ -16,4 +16,4 @@ reserve_offline_note	No messages arrive while you signal.	Während des Signals k
 hold_go	Hold GO to signal	GO halten zum Signalisieren
 light_only	Light only. No emergency call.	Nur Licht. Kein Notruf.
 stop_hint	Tap GO to stop	GO antippen zum Beenden
-refused_char	This character has no Morse code.	Dieses Zeichen hat keinen Morsecode.
+refused_char	"%s" has no Morse code	„%s“ hat keinen Morsecode

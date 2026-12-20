@@ -1,7 +1,8 @@
 # Characters that have NO code in ITU-R M.1677-1 and must be refused.
 # One per line. Includes characters that other Morse tables define
-# (exclamation mark, semicolon, underscore, ampersand, dollar, German
-# umlauts and sharp s) and typographic quotes.
+# (exclamation mark, semicolon, underscore, ampersand, dollar) and
+# typographic quotes. The German umlauts and the sharp s are not here: they
+# are accepted and sent as AE, OE, UE, SS (tests/test_translit.c).
 !
 ;
 _
@@ -21,10 +22,6 @@ $
 ^
 ~
 `
-ä
-ö
-ü
-ß
 å
 ñ
 ç

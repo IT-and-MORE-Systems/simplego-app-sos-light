@@ -101,6 +101,9 @@ void test_app(void)
     ROW_BOOL("hold GO with no text: no signal", false, sos_app_signalling(&f.app));
     ROW_INT("hold GO with no text: start result", SOS_START_EMPTY, f.app.last_start);
     ROW_BOOL("hold GO with no text: flagged for the UI", true, f.app.start_refused_empty);
+    sos_app_set_text(&f.app, "A");
+    ROW_BOOL("typing a character takes the amber flag away", false, f.app.start_refused_empty);
+    sos_app_set_text(&f.app, "");
     ROW_INT("hold GO with no text: no host call", 0, f.host.n_log);
 
     ROW_INT("set text 'SOS 12'", SOS_TEXT_OK, sos_app_set_text(&f.app, "SOS 12"));

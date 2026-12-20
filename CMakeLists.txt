@@ -26,7 +26,7 @@ if(SOS_BUILD_TESTS)
     add_executable(sos_tests
         tests/test_main.c tests/test_util.c tests/fake_host.c
         tests/test_morse.c tests/test_timing.c tests/test_flash.c
-        tests/test_player.c tests/test_profiles.c tests/test_app.c tests/test_i18n.c)
+        tests/test_player.c tests/test_profiles.c tests/test_app.c tests/test_i18n.c tests/test_translit.c)
     target_link_libraries(sos_tests PRIVATE sos_core)
     target_compile_definitions(sos_tests PRIVATE __USE_MINGW_ANSI_STDIO=1
         SOS_VECTOR_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/vectors")

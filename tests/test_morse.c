@@ -98,7 +98,7 @@ void test_morse(void)
         n_ref++;
     }
     fclose(f);
-    CHECK(n_ref >= 30);
+    CHECK(n_ref >= 25);
 
     /* a refused character inside a text is found, never skipped */
     test_group("text check");
@@ -106,9 +106,9 @@ void test_morse(void)
     ROW_INT("'HELP! NOW': status", SOS_TEXT_BAD_CHAR, c.status);
     ROW_INT("'HELP! NOW': offset of the '!'", 4, (long long)c.offset);
     ROW_INT("'HELP! NOW': code point", '!', c.cp);
-    c = sos_text_check("Gr\xC3\xBC\xC3\x9F" "e");     /* Grüße */
-    ROW_INT("'Grüße': first refused is ü, at byte 2", 2, (long long)c.offset);
-    ROW_INT("'Grüße': status", SOS_TEXT_BAD_CHAR, c.status);
+    c = sos_text_check("Gr\xC3\xA5" "e");              /* Gråe: å has no code and no transliteration */
+    ROW_INT("'Gråe': first refused is å, at byte 2", 2, (long long)c.offset);
+    ROW_INT("'Gråe': status", SOS_TEXT_BAD_CHAR, c.status);
     ROW_INT("'SOS 123': status", SOS_TEXT_OK, sos_text_check("SOS 123").status);
     ROW_INT("empty text", SOS_TEXT_EMPTY, sos_text_check("").status);
     ROW_INT("only spaces", SOS_TEXT_EMPTY, sos_text_check("   ").status);
@@ -151,6 +151,7 @@ void test_morse(void)
             sos_app_filter_insert(&app, "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", 1));
     ROW_INT("space is accepted", SOS_FILTER_ACCEPT, sos_app_filter_insert(&app, " ", 3));
     ROW_INT("é is accepted", SOS_FILTER_ACCEPT, sos_app_filter_insert(&app, "\xC3\xA9", 3));
-    ROW_INT("ä is refused (not in the ITU table)", SOS_FILTER_BAD_CHAR, sos_app_filter_insert(&app, "\xC3\xA4", 3));
+    ROW_INT("ä is accepted (sent as AE)", SOS_FILTER_ACCEPT, sos_app_filter_insert(&app, "\xC3\xA4", 3));
+    ROW_INT("å is refused (no code, no transliteration)", SOS_FILTER_BAD_CHAR, sos_app_filter_insert(&app, "\xC3\xA5", 3));
     ROW_INT("broken UTF-8", SOS_FILTER_BAD_UTF8, sos_app_filter_insert(&app, "\xC3", 3));
 }

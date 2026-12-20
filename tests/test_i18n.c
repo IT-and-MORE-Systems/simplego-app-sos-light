@@ -55,5 +55,5 @@ void test_i18n(void)
         if (!sos_tr(SOS_LANG_DE, (sos_text_id_t)i)[0]) empty++;
     }
     ROW_INT("no empty text in either language", 0, empty);
-    ROW_INT("texts in the build: the 18 of the briefing and 1 addition", 19, SOS_T_COUNT);
+    ROW_INT("texts in the build: the 18 of the briefing and 2 additions", 20, SOS_T_COUNT);
 }
