@@ -5,6 +5,8 @@
 
   assets/lens.png        -> ui/images/sos_img_lens.c   RGB565A8 (dithered)
   assets/icons/<n>.png   -> ui/images/sos_img_<n>.c    A8 (tinted at run time)
+  assets/dock/sky.png    -> ui/images/sos_img_dock_sky.c    RGB888
+  assets/dock/<n>.png    -> ui/images/sos_img_dock_<n>.c    ARGB8888 (the mock Dock)
   and ui/images/sos_images.h
 
     python tools/gen_lens.py && python tools/gen_icons.py && python tools/gen_assets.py
@@ -63,6 +65,20 @@ def rgb565a8(path):
     return w, h, color + alpha
 
 
+def bgr888(path):
+    im = np.asarray(Image.open(path).convert("RGB"))
+    h, w, _ = im.shape
+    return w, h, im[..., ::-1].astype(np.uint8).tobytes()
+
+
+def argb8888(path):
+    im = np.asarray(Image.open(path).convert("RGBA"))
+    h, w, _ = im.shape
+    out = np.empty_like(im)
+    out[..., 0], out[..., 1], out[..., 2], out[..., 3] = im[..., 2], im[..., 1], im[..., 0], im[..., 3]
+    return w, h, out.astype(np.uint8).tobytes()
+
+
 def a8(path):
     im = np.asarray(Image.open(path).convert("RGBA"))
     h, w, _ = im.shape
@@ -92,6 +108,21 @@ def main():
             f.write(HEADER.format(src="assets/icons/" + fn))
             f.write(c_array(base, data))
             f.write(dsc(base, "LV_COLOR_FORMAT_A8", w, h, w))
+        names.append((base, w, h))
+
+    dock = os.path.join(root, "assets", "dock")
+    for fn in ("sky", "go", "chev_l", "chev_r", "handle_l", "handle_r"):
+        base = "sos_img_dock_" + fn
+        if fn == "sky":
+            w, h, data = bgr888(os.path.join(dock, fn + ".png"))
+            cf, stride = "LV_COLOR_FORMAT_RGB888", w * 3
+        else:
+            w, h, data = argb8888(os.path.join(dock, fn + ".png"))
+            cf, stride = "LV_COLOR_FORMAT_ARGB8888", w * 4
+        with open(os.path.join(out, base + ".c"), "w", newline="\n") as f:
+            f.write(HEADER.format(src="assets/dock/" + fn + ".png"))
+            f.write(c_array(base, data))
+            f.write(dsc(base, cf, w, h, stride))
         names.append((base, w, h))
 
     with open(os.path.join(out, "sos_images.h"), "w", newline="\n") as f:

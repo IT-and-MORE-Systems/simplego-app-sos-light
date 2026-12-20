@@ -13,5 +13,11 @@ LV_IMAGE_DECLARE(sos_img_chevron_right); /* 24 x 24 */
 LV_IMAGE_DECLARE(sos_img_leaf); /* 32 x 32 */
 LV_IMAGE_DECLARE(sos_img_moon); /* 32 x 32 */
 LV_IMAGE_DECLARE(sos_img_sun); /* 32 x 32 */
+LV_IMAGE_DECLARE(sos_img_dock_sky); /* 480 x 92 */
+LV_IMAGE_DECLARE(sos_img_dock_go); /* 114 x 114 */
+LV_IMAGE_DECLARE(sos_img_dock_chev_l); /* 22 x 30 */
+LV_IMAGE_DECLARE(sos_img_dock_chev_r); /* 22 x 30 */
+LV_IMAGE_DECLARE(sos_img_dock_handle_l); /* 108 x 84 */
+LV_IMAGE_DECLARE(sos_img_dock_handle_r); /* 108 x 84 */
 
 #endif
