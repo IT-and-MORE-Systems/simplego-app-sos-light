@@ -14,7 +14,7 @@ This repository holds the App core and its screens, built and tested on a PC. It
 | Host interface | `core/include/sos_host.h` | the only way the App changes anything outside itself |
 | Texts | `core/src/sos_i18n.c` | English and German |
 | Screens | `ui/` | LVGL 9 screens: SOS tab, Custom Morse tab, profile choice, signalling screen; the Morse row and the brightness ruler are single custom-drawn objects |
-| Dock mock | `ui/sos_dock_mock.c` | a static copy of the host's Dock so the PC screenshots show a whole screen. Not part of the App |
+| Dock mock | `ui/sos_dock_mock.c` | a static copy of the host's Dock (starry sky, GO, chevrons, side handles) so the PC screenshots show a whole screen; built to the Dock reference and measured against it by `tools/check_dock.py`. Not part of the App |
 | PC renderer | `ports/pc/` | renders every screen to PNG with LVGL, drives the real widgets with synthetic touches and checks the gestures |
 
 ## Data flow

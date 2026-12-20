@@ -22,7 +22,7 @@ SOS Light turns the screen into a signal light. Hold GO to start, tap GO to stop
 | Part | What it does |
 |---|---|
 | SOS | the distress prosign `...---...` as full-screen flashes, repeated until you stop |
-| Custom Morse | your own text (up to 64 characters), with the live Morse pattern; a character without a Morse code is refused with a visible hint and never dropped |
+| Custom Morse | your own text (up to 64 characters), with the live Morse pattern; ä, ö, ü and ß (also upper case) are sent as AE, OE, UE, SS, with a note under the field; any other character without a Morse code is refused with a hint that names it, never dropped |
 | Brightness | 10 % to 100 %, default 80 %; used as the backlight level for the flashes, the previous level is restored afterwards |
 | Power profile | Normal (nothing paused), Saver (background apps suspended), Reserve (Wi-Fi, Bluetooth and background apps paused: fully offline while you signal) |
 
@@ -35,7 +35,7 @@ The App never switches a radio or the backlight itself. It asks the host through
 
 ## Screens
 
-English and German screenshots of every screen are in [docs/screens/](docs/screens/): both tabs, the refused-character hint, the profile choice, one flash on and one flash off. The Dock in them is a mock of the host's Dock.
+English and German screenshots of every screen are in [docs/screens/](docs/screens/): both tabs, the refused-character hint, the note for ä ö ü ß, the profile choice, one flash on and one flash off. The Dock in them is a mock of the host's Dock, built to the Dock reference and measured against it ([docs/dock/](docs/dock/)).
 
 ## Getting started
 

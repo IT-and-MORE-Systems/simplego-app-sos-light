@@ -23,7 +23,11 @@ Two tests run:
 
 ## Screenshots
 
-`sos_render OUTPUT_DIR` writes `en-*.png` and `de-*.png` (480 x 800): idle on both tabs, a refused character, a 64 character text, the profile choice, one flash on and one flash off. The committed set is in [screens/](screens/).
+`sos_render OUTPUT_DIR` writes `en-*.png` and `de-*.png` (480 x 800): idle on both tabs, a refused character, the note for a transliterated letter, a 64 character text, the profile choice, one flash on and one flash off; and `dock-alone.png`, the Dock on a black screen. The committed set is in [screens/](screens/).
+
+## The mock Dock
+
+`sos_dock_mock.c` draws the host's Dock from six pictures made by `tools/gen_dock.py` (starry sky, GO with its glow and word, the chevrons, the two handles). `tools/check_dock.py` measures the rendered `dock-alone.png` against every value of the Dock reference (height, GO, rim, ground, glow, word, chevrons, handles, icons, the common centre line at 46 u) and writes `dock-values.md` and the 2x and 4x zoom pictures; with Python, numpy and Pillow on the machine it runs as the ctest `dock_values`. The last run is in [dock/](dock/).
 
 ## Regenerating assets
 
@@ -33,13 +37,14 @@ The generated files are committed. The scripts make them reproducible:
 pip install -r tools/requirements.txt
 python tools/gen_lens.py       # assets/lens.png
 python tools/gen_icons.py      # assets/icons/*.png
+python tools/gen_dock.py FONT_DIR   # assets/dock/*.png, the mock Dock
 python tools/gen_assets.py     # ui/images/*.c from the PNGs
 
 npm install lv_font_conv@1.5.3
 python tools/gen_fonts.py FONT_DIR node_modules/.bin/lv_font_conv   # ui/fonts/*.c, Inter
 ```
 
-`FONT_DIR` holds `Inter-Regular.ttf`, `Inter-Medium.ttf`, `Inter-SemiBold.ttf` and `Inter-LICENSE.txt` from https://github.com/rsms/inter.
+`FONT_DIR` holds `Inter-Regular.ttf`, `Inter-Medium.ttf`, `Inter-SemiBold.ttf` and `Inter-LICENSE.txt` from https://github.com/rsms/inter, and `SpaceGrotesk-Bold.ttf` from https://github.com/floriankarsten/space-grotesk (only `gen_dock.py` needs it).
 
 ## On the device (later)
 

@@ -19,6 +19,7 @@ SimpleGo SOS Light is a light signal App. The name "SOS" is used only in its ord
 | ESP32, ESP32-P4, ESP-IDF | Espressif Systems (Shanghai) Co., Ltd. | The Phone's hardware platform and SDK (the App is built for it later) |
 | LVGL | LVGL Kft. | Graphics library used for the screens |
 | Inter | Rasmus Andersson | Typeface (SIL Open Font License 1.1) |
+| Space Grotesk | The Space Grotesk Project Authors | Typeface of the word on GO in the mock Dock (SIL Open Font License 1.1) |
 
 All other trademarks belong to their owners.
 
