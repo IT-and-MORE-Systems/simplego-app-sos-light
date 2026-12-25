@@ -211,13 +211,19 @@ static void ta_focus(lv_event_t *e)
     lv_obj_set_style_border_color(U.card, SOS_COL(f ? SOS_C_GOLD : SOS_C_TILE_BORDER), 0);
 }
 
+#ifndef SOS_NO_DOCK_MOCK
 static void go_down(void *ctx) { (void)ctx; sos_app_go_down(U.app); }
 static void go_up(void *ctx) { (void)ctx; sos_app_go_up(U.app); }
+#endif
 
 static void on_light(void *ctx, bool on, uint32_t t)
 {
-    (void)ctx; (void)t;
+    (void)ctx;
     U.flash_white = on;
+    if (U.cfg.light) {
+        U.cfg.light(U.cfg.ctx, on, t);      /* the overlay stays white */
+        return;
+    }
     lv_obj_set_style_bg_color(U.flash, on ? lv_color_white() : lv_color_black(), 0);
 }
 
@@ -413,6 +419,8 @@ static void build_menu(void)
     lv_obj_set_pos(U.menu_note, 24, 14 + lh(&sos_font_inter_600_21) + 3 + lh(&sos_font_inter_400_17) + 2);
 }
 
+static lv_timer_t *s_timer;
+
 static void build_flash(lv_obj_t *screen)
 {
     U.flash = mk_box(screen, 0, 0, SOS_SCREEN_W, SOS_SCREEN_H);
@@ -451,21 +459,64 @@ void sos_ui_create(lv_obj_t *screen, sos_app_t *app, const sos_ui_cfg_t *cfg)
     build_settings();
     build_menu();
 
+#ifndef SOS_NO_DOCK_MOCK
     if (cfg->dock_mock) (void)sos_dock_mock_bg(screen);   /* MOCK of the host Dock */
+#endif
     build_flash(screen);
+#ifndef SOS_NO_DOCK_MOCK
     if (cfg->dock_mock) {
         sos_dock_cbs_t cbs = { go_down, go_up, NULL };
         sos_dock_mock_controls(screen, &cbs);
     }
+#endif
 
     app->on_light = on_light;
     app->on_change = on_change;
     app->ui_ctx = NULL;
 
-    static lv_timer_t *timer;
-    if (timer) lv_timer_delete(timer);
-    timer = lv_timer_create(timer_cb, 10, NULL);
+    if (s_timer) lv_timer_delete(s_timer);
+    s_timer = lv_timer_create(timer_cb, 10, NULL);
     sos_ui_refresh();
+}
+
+void sos_ui_destroy(void)
+{
+    if (s_timer) lv_timer_delete(s_timer);
+    s_timer = NULL;
+    if (U.app) {
+        U.app->on_light = NULL;
+        U.app->on_change = NULL;
+    }
+    memset(&U, 0, sizeof(U));
+}
+
+bool sos_ui_menu_close(void)
+{
+    if (!U.app || !U.menu_is_open) return false;
+    menu_show(false);
+    return true;
+}
+
+/* the flash overlay and the pill "Tap GO to stop" */
+void sos_ui_signal_screen(bool on)
+{
+    if (!U.app) return;
+    if (on) {
+        /* a lamp stays white; without one the player's light colours it */
+        if (U.cfg.light) lv_obj_set_style_bg_color(U.flash, lv_color_white(), 0);
+        lv_obj_remove_flag(U.flash, LV_OBJ_FLAG_HIDDEN);
+        lv_label_set_text(U.pill_lbl, tr(SOS_T_STOP_HINT));
+        lv_obj_set_size(U.pill, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+        lv_obj_set_style_pad_hor(U.pill, 22, 0);
+        lv_obj_set_style_pad_ver(U.pill, 11, 0);
+        lv_obj_update_layout(U.pill);
+        lv_obj_set_pos(U.pill, (SOS_SCREEN_W - lv_obj_get_width(U.pill)) / 2,
+                       SOS_AREA_H - 20 - lv_obj_get_height(U.pill));
+        lv_obj_remove_flag(U.pill, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(U.flash, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(U.pill, LV_OBJ_FLAG_HIDDEN);
+    }
 }
 
 /* ---- refresh ------------------------------------------------------------ */
@@ -627,20 +678,7 @@ void sos_ui_refresh(void)
 
     /* the signalling screen: the whole screen flashes, only GO stops */
     bool sig = sos_player_state(&app->player) == SOS_ST_SIGNALLING;
-    if (sig) {
-        lv_obj_remove_flag(U.flash, LV_OBJ_FLAG_HIDDEN);
-        lv_label_set_text(U.pill_lbl, tr(SOS_T_STOP_HINT));
-        lv_obj_set_size(U.pill, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-        lv_obj_set_style_pad_hor(U.pill, 22, 0);
-        lv_obj_set_style_pad_ver(U.pill, 11, 0);
-        lv_obj_update_layout(U.pill);
-        lv_obj_set_pos(U.pill, (SOS_SCREEN_W - lv_obj_get_width(U.pill)) / 2,
-                       SOS_AREA_H - 20 - lv_obj_get_height(U.pill));
-        lv_obj_remove_flag(U.pill, LV_OBJ_FLAG_HIDDEN);
-    } else {
-        lv_obj_add_flag(U.flash, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(U.pill, LV_OBJ_FLAG_HIDDEN);
-    }
+    sos_ui_signal_screen(sig);
 }
 
 /* ---- for the PC scenario ------------------------------------------------ */

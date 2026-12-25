@@ -19,6 +19,10 @@ typedef struct {
     void (*on_close)(void *ctx);     /* the chevron: the host closes the App */
     void *ctx;
     bool  dock_mock;                 /* draw the static copy of the host Dock (PC only) */
+    /* NULL (PC): the flash overlay turns white and black. Set: the host
+     * switches its lamp (the backlight) and the overlay stays white; t_ms is
+     * the edge's scheduled time on the App's clock. */
+    void (*light)(void *ctx, bool on, uint32_t t_ms);
 } sos_ui_cfg_t;
 
 /* Build the App on `screen` (480 x 800). The UI takes over the controller's
@@ -27,6 +31,17 @@ void sos_ui_create(lv_obj_t *screen, sos_app_t *app, const sos_ui_cfg_t *cfg);
 
 /* Re-read the controller and update every widget (texts follow the language). */
 void sos_ui_refresh(void);
+
+/* The UI goes: its timer is deleted and the controller's hooks are taken
+ * back. The host deletes `screen` itself. */
+void sos_ui_destroy(void);
+
+/* Show (white) or hide the flash overlay and its stop hint at once, before the
+ * host lights or restores the screen. */
+void sos_ui_signal_screen(bool on);
+
+/* The profile choice, closed if it is open (the host's way back). */
+bool sos_ui_menu_close(void);
 
 /* for the PC scenario */
 lv_obj_t *sos_ui_textarea(void);
