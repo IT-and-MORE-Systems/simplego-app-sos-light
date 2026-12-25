@@ -46,6 +46,6 @@ python tools/gen_fonts.py FONT_DIR node_modules/.bin/lv_font_conv   # ui/fonts/*
 
 `FONT_DIR` holds `Inter-Regular.ttf`, `Inter-Medium.ttf`, `Inter-SemiBold.ttf` and `Inter-LICENSE.txt` from https://github.com/rsms/inter, and `SpaceGrotesk-Bold.ttf` from https://github.com/floriankarsten/space-grotesk (only `gen_dock.py` needs it).
 
-## On the device (later)
+## On the Phone
 
-The firmware builds `core/` and `ui/` (without `sos_dock_mock.c`) as an ESP-IDF component, implements `sos_host_t` on top of the broker, calls `sos_app_go_down` and `sos_app_go_up` from the Dock's GO, and calls `sos_app_on_close`, `sos_app_on_lock` and `sos_app_on_error` from the App manager. LVGL 9.6.0 is the version the Phone locks.
+The root `CMakeLists.txt` hands over to `phone/component.cmake` when ESP-IDF builds it (`ESP_PLATFORM`): `core/`, `ui/` without the Dock mock, the App's images and fonts, and `phone/`. The Phone (`main/idf_component.yml`) takes the repository as a component pinned to a commit; its `CONFIG_SIMPLEGO_APP_SOS_LIGHT` leaves it out of a build. The host may offer its own fonts in place of the App's copies (build property `SG_APP_HOST_FONTS`, the same Inter files, sizes, characters and converter options). LVGL 9.6.0 is the version the Phone locks.

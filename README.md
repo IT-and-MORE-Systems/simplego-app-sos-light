@@ -13,7 +13,7 @@
 
 ## State
 
-**App core and UI on the PC, not yet on a device.** The core (Morse encoder, signal player, App controller, host interface) and the LVGL screens build and are tested on a PC. Nothing here has run on a Phone yet. The host side of the interface (`sos_host.h`) exists only as a fake host in the tests.
+**The core and the screens are tested on a PC; the SimpleGo Phone builds them as an App.** The folder `phone/` connects the App to the Phone's App host: its page, GO, the host's side of `sos_host.h`, what it stores, and what the Store says about it. The Phone firmware takes this repository as an ESP-IDF component. The PC tests still use a fake host.
 
 ## What it is
 

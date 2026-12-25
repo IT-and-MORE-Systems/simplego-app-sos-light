@@ -2,7 +2,7 @@
 
 SOS Light is a SimpleGo Phone App. It turns the screen into a signal light that flashes SOS or a custom Morse text, needs no network, and can ask the host to save power while it signals.
 
-This repository holds the App core and its screens, built and tested on a PC. It is not yet on a device.
+This repository holds the App core and its screens, built and tested on a PC, and in `phone/` the adapter that makes it an App of the SimpleGo Phone.
 
 ## Parts
 
@@ -15,6 +15,7 @@ This repository holds the App core and its screens, built and tested on a PC. It
 | Texts | `core/src/sos_i18n.c` | English and German |
 | Screens | `ui/` | LVGL 9 screens: SOS tab, Custom Morse tab, profile choice, signalling screen; the Morse row and the brightness ruler are single custom-drawn objects |
 | Dock mock | `ui/sos_dock_mock.c` | a static copy of the host's Dock (starry sky, GO, chevrons, side handles) so the PC screenshots show a whole screen; built to the Dock reference and measured against it by `tools/check_dock.py`. Not part of the App |
+| Phone adapter | `phone/sos_phone.c`, `phone/component.cmake` | the App's descriptor for the Phone's App host, its page, GO's events, `sos_host_t` on the host's requests, the settings it keeps |
 | PC renderer | `ports/pc/` | renders every screen to PNG with LVGL, drives the real widgets with synthetic touches and checks the gestures |
 
 ## Data flow
@@ -56,8 +57,27 @@ The profile applies only while signalling. The backlight level and the keep-awak
 
 Holding GO for one second starts the signal. A tap on GO stops it. Only GO stops it: while signalling, the flash screen swallows every other touch. The finger that started the signal does not stop it when it lifts.
 
+## On the SimpleGo Phone
+
+The Phone's App host opens the App's page (480 x 708 above its Dock) and hands it a set of requests (`sg_app_page_host_t`, in the Phone's `sg_app.h`). The adapter maps them onto `sos_host_t`:
+
+| `sos_host_t` | On the Phone |
+|---|---|
+| keep screen awake | the automatic lock waits and falls due when the signal ends |
+| set backlight | the level of the signal; the screen becomes a lamp: white, only GO and the Dock's handles over it |
+| pause Wi-Fi | the Wi-Fi off until the signal ends |
+| pause Bluetooth | nothing to pause: the Phone's firmware does not use Bluetooth |
+| suspend background apps | the living background holds, running App services hear that the screen is held |
+| restore | all of it undone, by the App or by the host itself when the page goes |
+
+**The light is the backlight.** A frame on the panel is shown at its next refresh, up to 16.6 ms late, and a full white frame every 200 ms would be drawn each time. The Phone draws the white screen once and switches the backlight at the times the player scheduled (`sos_player_next_edge`, an `esp_timer`): exact and without tearing.
+
+GO's hold belongs to the App while its page is open (`SG_APP_PAGE_GO_HOLD`); a second tap on GO still locks. A lock closes the page at once: the signal stops, the backlight goes off before the lock is drawn, and what was typed is overwritten.
+
+The App keeps the brightness, the power profile, the tab and the custom text, sealed with the profile; Remove deletes them.
+
 ## Trust boundaries
 
 - The text field is untrusted input: it is checked as UTF-8, limited to 64 characters, and every character is looked up in the table. Nothing is ever silently dropped.
 - The host is trusted to honour the contract, and the App is written so that a failing host (a refused grant, a restore that does not confirm) cannot leave it stuck: it retries the restore, gives up after eight tries and flags it.
-- There is no network, no storage and no secret in this App.
+- There is no network and no secret in this App. On the Phone it stores the settings named above, and only those.
