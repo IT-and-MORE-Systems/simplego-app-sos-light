@@ -1,0 +1,6 @@
+# The SimpleGo Phone's component manager brings this App in; LVGL is the
+# Phone's (9.6.0, locked there), so it is not declared here.
+version: "0.1.0"
+description: SimpleGo SOS Light, a light signal App of the SimpleGo Phone
+license: AGPL-3.0
+url: https://github.com/IT-and-MORE-Systems/simplego-app-sos-light

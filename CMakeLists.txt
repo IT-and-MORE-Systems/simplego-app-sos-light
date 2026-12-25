@@ -1,5 +1,12 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 IT and More Systems (SimpleGo)
+# On the SimpleGo Phone this folder is an ESP-IDF component (the Phone's
+# component manager brings it in); on a PC it is a project of its own.
+if(ESP_PLATFORM)
+    include(${CMAKE_CURRENT_LIST_DIR}/phone/component.cmake)
+    return()
+endif()
+
 cmake_minimum_required(VERSION 3.16)
 project(simplego_app_sos_light VERSION 0.1.0 LANGUAGES C)
 
