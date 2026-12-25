@@ -110,9 +110,9 @@ bool sos_player_stop(sos_player_t *p, sos_stop_reason_t why)
     if (p->state != SOS_ST_SIGNALLING) return false;   /* idle: nothing held;
                                                           stopping: under way */
     uint32_t t = now(p);
-    set_level(p, false, t);
     p->stop_reason = why;
-    p->state = SOS_ST_STOPPING;
+    p->state = SOS_ST_STOPPING;     /* before the light goes off: no next edge */
+    set_level(p, false, t);
     p->retries = 0;
     try_restore(p, t);
     return true;
@@ -145,6 +145,17 @@ void sos_player_poll(sos_player_t *p)
     } else if (p->state == SOS_ST_STOPPING) {
         if (reached(t, p->retry_ms)) try_restore(p, t);
     }
+}
+
+bool sos_player_next_edge(const sos_player_t *p, uint32_t *t_ms, bool *on)
+{
+    if (p->state != SOS_ST_SIGNALLING) return false;
+    /* the segment after the current one, as sos_player_poll takes it */
+    unsigned i = p->idx + 1;
+    if (i > p->seq.n) i = 0;
+    *on = i < p->seq.n && SOS_SEG_IS_ON(p->seq.seg[i]);
+    *t_ms = p->edge_ms;
+    return true;
 }
 
 sos_state_t sos_player_state(const sos_player_t *p) { return p->state; }

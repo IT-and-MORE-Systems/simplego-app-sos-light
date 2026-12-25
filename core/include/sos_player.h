@@ -87,6 +87,11 @@ bool sos_player_stop(sos_player_t *p, sos_stop_reason_t why);
 /* Call regularly (every few ms). Reads the injected clock. */
 void sos_player_poll(sos_player_t *p);
 
+/* The next change of the light, as scheduled: its time and the level then.
+ * False unless signalling. A host with a precise switch arms it with this;
+ * sos_player_poll still follows the sequence. */
+bool sos_player_next_edge(const sos_player_t *p, uint32_t *t_ms, bool *on);
+
 sos_state_t sos_player_state(const sos_player_t *p);
 bool        sos_player_level(const sos_player_t *p);
 
