@@ -29,12 +29,15 @@
 static struct {
     lv_obj_t *obj;
     sos_stage_src_t src;
-    sos_pic_t head, low, mid;
-    bool custom;
+    lv_obj_t *lens, *row;           /* of the section that is taken */
+    bool text;                      /* it is Custom Morse */
+    sos_pic_t head, low, mid;       /* mid: Custom Morse, or the section beside the flashlight */
+    bool mid_text;                  /* it shows what the user wrote */
     /* this frame */
     int head_y, low_y;              /* where the two parts are */
     int scale;                      /* the lens, 1/1024 */
-    int cy;                         /* its centre */
+    int cx, cy;                     /* its centre, from the middle of the screen, and from its top */
+    unsigned hold;                  /* "Hold GO ..." in the low part, 0..256 */
     unsigned lens_opa, row_opa, mid_opa;    /* 0..256 */
     uint32_t fade_rgb;              /* over everything */
     unsigned fade;
@@ -86,9 +89,9 @@ static void grow_setup(void)
 {
     S.step = (int32_t)(65536LL * 1024 / S.scale);
     S.line_y[0] = S.line_y[1] = -2;         /* -1 is the row above the lens */
-    /* the middles of the pixels: (x + .5 - 240) / scale + 240 - .5; beside
-     * the lens its first and last pixels, that are the background */
-    int32_t sx = (int32_t)((1 - W) * (int64_t)S.step / 2) + ((SOS_LENS_W - 1) << 15);
+    /* the middles of the pixels: (x + .5 - 240 - cx) / scale + 240 - .5;
+     * beside the lens its first and last pixels, that are the background */
+    int32_t sx = (int32_t)((1 - W - 2 * S.cx) * (int64_t)S.step / 2) + ((SOS_LENS_W - 1) << 15);
     for (int x = 0; x < W; x++, sx += S.step) {
         const int f = LV_MAX((sx >> 8) & 0xFF, 1);      /* 1 to 255: a weight is a byte */
         S.xi[x] = (uint16_t)(LV_CLAMP(0, sx >> 16, SOS_LENS_W - 4) * SOS_PX);
@@ -109,12 +112,12 @@ static const uint8_t *grown(int y)
     S.from[k] = W;
     S.to[k] = 0;
     if (y < 0 || y >= SOS_LENS_H) return d;
-    int from = (int)(((int64_t)(sos_lens_span[y][0] - SOS_LENS_W / 2) * 65536) / S.step) + W / 2 - 1;
-    int to = (int)(((int64_t)(sos_lens_span[y][1] - SOS_LENS_W / 2) * 65536) / S.step) + W / 2 + 1;
+    int from = (int)(((int64_t)(sos_lens_span[y][0] - SOS_LENS_W / 2) * 65536) / S.step) + W / 2 + S.cx - 1;
+    int to = (int)(((int64_t)(sos_lens_span[y][1] - SOS_LENS_W / 2) * 65536) / S.step) + W / 2 + S.cx + 1;
     from = LV_MAX(from, 0) & ~15;
-    to = LV_MIN((to + 15) & ~15, W);
+    to = LV_MIN((LV_MAX(to, 0) + 15) & ~15, W);
     if (from >= to) return d;
-    sos_px_grow(d + from * SOS_PX, sos_pic_row(sos_lens_picture(S.src.lens), y), S.xi + from, S.wa + from * SOS_PX,
+    sos_px_grow(d + from * SOS_PX, sos_pic_row(sos_lens_picture(S.lens), y), S.xi + from, S.wa + from * SOS_PX,
                 S.wb + from * SOS_PX, to - from);
     S.from[k] = from;
     S.to[k] = to;
@@ -128,15 +131,42 @@ static void ground(uint8_t *d, int x1, int x2)
     if (x2 > x1) memcpy(d + x1 * SOS_PX, S.ground + x1 * SOS_PX, (size_t)(x2 - x1) * SOS_PX);
 }
 
+/* A picture that is out by itself, opa of 256: into the background, that has
+ * the fade over it. What is mixed into it then, and how much. */
+static uint32_t gone(unsigned opa, unsigned *mix)
+{
+    *mix = opa >= 256 ? S.fade : 256u - (opa * (256u - S.fade) >> 8);
+    if (opa >= 256) return S.fade_rgb;
+    return sos_rgb_mix(SOS_C_BACKGROUND, S.fade_rgb, *mix ? S.fade * 256u / *mix : 0);
+}
+
 /* a row of a picture with the fade over it: only its part that is not the
  * background is mixed */
-static void pic_row(uint8_t *d, const uint8_t *s, const uint16_t span[2])
+static void pic_row(uint8_t *d, const uint8_t *s, const uint16_t span[2], unsigned opa)
 {
     int a = span[0], b = span[1];
+    unsigned mix;
+    const uint32_t rgb = gone(opa, &mix);
     ground(d, 0, a);
-    sos_px_fade(d + a * SOS_PX, s + a * SOS_PX, S.fade_rgb, S.fade, b - a);
+    sos_px_fade(d + a * SOS_PX, s + a * SOS_PX, rgb, mix, b - a);
     ground(d, b, W);
 }
+
+/* what is beside the lens in row y: the background, and as long as the
+ * section slides the end of the other one */
+static bool beside(void) { return S.cx && S.mid.buf; }
+
+static void side(uint8_t *d, int x1, int x2, int y)
+{
+    ground(d, x1, x2);
+    if (!beside() || y < Y_HEAD_H || y >= Y_LOW) return;
+    const int a = LV_MAX(x1, S.cx > 0 ? 0 : W + S.cx), b = LV_MIN(x2, S.cx > 0 ? S.cx : W);
+    const int from = S.cx > 0 ? W - S.cx : -(W + S.cx);
+    if (a < b) sos_px_fade(d + a * SOS_PX, sos_pic_row(&S.mid, y - Y_HEAD_H) + (a + from) * SOS_PX, S.fade_rgb, S.fade, b - a);
+}
+
+/* the lens as it is, in its place */
+static bool at_home(void) { return S.scale == 1024 && S.lens_opa >= 256 && !S.cx; }
 
 /* what a line lacks at a place is the background there */
 static void widen(int k, int from, int to)
@@ -154,10 +184,10 @@ static void widen(int k, int from, int to)
 /* around: with what is beside the lens, else only its own part */
 static void lens_row(uint8_t *d, int y, bool around)
 {
-    if (S.scale == 1024 && S.lens_opa >= 256) {
+    if (at_home()) {
         int k = y - (S.cy - SOS_LENS_H / 2);
         if (k < 0 || k >= SOS_LENS_H) ground(d, 0, W);
-        else pic_row(d, sos_pic_row(sos_lens_picture(S.src.lens), k), sos_lens_span[k]);
+        else pic_row(d, sos_pic_row(sos_lens_picture(S.lens), k), sos_lens_span[k], 256);
         return;
     }
     /* the light over it and what is missing to the full picture, in one */
@@ -166,38 +196,48 @@ static void lens_row(uint8_t *d, int y, bool around)
     int i = sy >> 16;
     unsigned f = (unsigned)(sy >> 8) & 0xFFu;
     if (i < -1 || i >= SOS_LENS_H || !show) {
-        if (around) ground(d, 0, W);
+        if (around) side(d, 0, W, y);
         return;
     }
     const uint8_t *s = grown(i), *t = grown(i + 1);
     int k = i & 1, m = k ^ 1, from = LV_MIN(S.from[k], S.from[m]), to = LV_MAX(S.to[k], S.to[m]);
     if (from >= to) {
-        if (around) ground(d, 0, W);
+        if (around) side(d, 0, W, y);
         return;
     }
     if (S.from[k] != from || S.to[k] != to) widen(k, from, to);
     if (S.from[m] != from || S.to[m] != to) widen(m, from, to);
-    if (around) ground(d, 0, from);
+    if (around) side(d, 0, from, y);
     uint32_t rest = show >= 256 ? 0 : sos_rgb_mix(SOS_C_BACKGROUND, S.fade_rgb, S.fade * 256u / (256u - show));
     sos_px_mix2c(d + from * SOS_PX, s + from * SOS_PX, t + from * SOS_PX, rest, show * (256u - f) >> 8,
                  256u - show, to - from);
-    if (around) ground(d, to, W);
+    if (around) side(d, to, W, y);
 }
+
+/* the row under the lens over row y of the screen */
+static void morse_row(uint8_t *d, int y)
+{
+    const int k = y - ROW_Y, x = (W - sos_row_picture(S.row)->w) / 2 + S.cx;
+    if (S.row_opa) sos_row_over(S.row, d, k, x, LV_MIN(S.row_opa * (256u - S.fade) >> 8, 255u));
+}
+
+/* the opacity of the low part's row k */
+static unsigned low_opa(int k) { return k >= HOLD_Y1 && k < HOLD_Y2 ? S.hold : 256u; }
 
 static void page_row(uint8_t *d, int y)
 {
     if (y < S.head_y + Y_HEAD_H) {
         int k = y - S.head_y;
-        pic_row(d, sos_pic_row(&S.head, k), S.head_x[k]);
+        pic_row(d, sos_pic_row(&S.head, k), S.head_x[k], 256);
         return;
     }
     if (y >= S.low_y) {
         int k = y - S.low_y;
-        if (k < LOW_H) pic_row(d, sos_pic_row(&S.low, k), S.low_x[k]);
+        if (k < LOW_H) pic_row(d, sos_pic_row(&S.low, k), S.low_x[k], low_opa(k));
         else ground(d, 0, W);
         return;
     }
-    if (S.custom) {
+    if (S.text) {
         int k = y - Y_HEAD_H, m = y - TEXT_ROW_Y;
         if (k < 0 || k >= MID_H) {
             ground(d, 0, W);
@@ -206,32 +246,19 @@ static void page_row(uint8_t *d, int y)
             static const uint16_t whole[2] = { 0, W };
             const uint16_t *span = S.mid_x[k];
             if (m >= 0 && m < TEXT_ROW_H) {         /* its Morse row is not a still picture */
-                s = sos_pic_row(sos_row_picture(S.src.text_row), m);
+                s = sos_pic_row(sos_row_picture(S.row), m);
                 span = whole;
             }
-            unsigned fade = S.fade;
-            if (S.mid_opa < 256) {                  /* it goes out: into the background, that has the fade */
-                fade = 256u - (S.mid_opa * (256u - S.fade) >> 8);
-                uint32_t to = sos_rgb_mix(SOS_C_BACKGROUND, S.fade_rgb, fade ? S.fade * 256u / fade : 0);
-                ground(d, 0, span[0]);
-                sos_px_fade(d + span[0] * SOS_PX, s + span[0] * SOS_PX, to, fade, span[1] - span[0]);
-                ground(d, span[1], W);
-            } else {
-                pic_row(d, s, span);
-            }
+            pic_row(d, s, span, S.mid_opa);
         }
         return;
     }
     lens_row(d, y, true);
     int k = y - ROW_Y;
-    if (S.row_opa && k >= 0 && k < ROW_H) {
-        const sos_pic_t *p = sos_row_picture(S.src.row);
-        int x = (W - p->w) / 2;
-        if (S.row_opa >= 256 && S.scale == 1024)
-            sos_px_fade(d + x * SOS_PX, sos_pic_row(p, k), S.fade_rgb, S.fade, p->w);
-        else
-            sos_row_over(S.src.row, d, k, x, S.row_opa * (256u - S.fade) >> 8);
-    }
+    if (k < 0 || k >= ROW_H) return;
+    const sos_pic_t *p = sos_row_picture(S.row);
+    if (S.row_opa >= 256 && at_home()) sos_px_fade(d + (W - p->w) / 2 * SOS_PX, sos_pic_row(p, k), S.fade_rgb, S.fade, p->w);
+    else morse_row(d, y);
 }
 
 /* ---- the whole frame by the engine ---------------------------------------------- */
@@ -274,6 +301,19 @@ static void put(int y1, int y2, const sos_pic_t *p, int py, int x)
         if (p) sos_px_fade(d, sos_pic_row(p, py + y - y1), S.fade_rgb, S.fade, p->w);
         else memcpy(d, S.ground, W * SOS_PX);
     }
+}
+
+/* the same with a picture that is out by itself, opa of 256 */
+static void put_gone(int y1, int y2, const sos_pic_t *p, int py, unsigned opa)
+{
+    const uint32_t rgb = S.fade_rgb;
+    const unsigned fade = S.fade;
+    unsigned mix;
+    S.fade_rgb = gone(opa, &mix);
+    S.fade = mix;
+    put(y1, y2, p, py, 0);
+    S.fade = fade;
+    S.fade_rgb = rgb;
 }
 
 /* the row of the panel's picture that shows in its row k */
@@ -338,35 +378,38 @@ static void put_card(void)
 
 /* What the engine draws beside the lens while the processor works on that:
  * the head, the low part and what is below it, a few rows at a time. */
+enum { ASIDES = 5 };
 static struct {
     int y1, y2, py;
     const sos_pic_t *p;
-} A[3];
+    unsigned opa;
+} A[ASIDES];
 
 static void aside_set(int m1)
 {
-    A[0].y1 = LV_MAX(S.head_y, 0), A[0].y2 = m1, A[0].py = A[0].y1 - S.head_y, A[0].p = &S.head;
-    A[1].y1 = S.low_y, A[1].y2 = LV_MIN(S.low_y + LOW_H, F.end), A[1].py = 0, A[1].p = &S.low;
-    A[2].y1 = S.low_y + LOW_H, A[2].y2 = F.end, A[2].p = NULL;
+    static const int k_low[4] = { 0, HOLD_Y1, HOLD_Y2, LOW_H };
+    A[0].y1 = LV_MAX(S.head_y, 0), A[0].y2 = m1, A[0].py = A[0].y1 - S.head_y, A[0].p = &S.head, A[0].opa = 256;
+    for (int i = 0; i < 3; i++) {
+        A[1 + i].y1 = S.low_y + k_low[i];
+        A[1 + i].y2 = LV_MIN(S.low_y + k_low[i + 1], F.end);
+        A[1 + i].py = k_low[i];
+        A[1 + i].p = &S.low;
+        A[1 + i].opa = low_opa(k_low[i]);
+    }
+    if (S.hold >= 256) A[1].y2 = A[3].y2, A[2].y2 = A[3].y2 = 0;       /* all of it in one */
+    A[4].y1 = S.low_y + LOW_H, A[4].y2 = F.end, A[4].p = NULL, A[4].opa = 256;
 }
 
 static void aside(int rows)
 {
-    for (int i = 0; i < 3 && rows > 0; i++) {
+    for (int i = 0; i < ASIDES && rows > 0; i++) {
         const int n = LV_MIN(A[i].y2 - A[i].y1, rows);
         if (n <= 0) continue;
-        put(A[i].y1, A[i].y1 + n, A[i].p, A[i].py, 0);
+        put_gone(A[i].y1, A[i].y1 + n, A[i].p, A[i].py, A[i].opa);
         A[i].y1 += n;
         A[i].py += n;
         rows -= n;
     }
-}
-
-/* the Morse row over row y of the lens, d is the row's first pixel */
-static void morse_row(uint8_t *d, int y)
-{
-    const sos_pic_t *row = sos_row_picture(S.src.row);
-    if (S.row_opa) sos_row_over(S.src.row, d, y - ROW_Y, (W - row->w) / 2, LV_MIN(S.row_opa * (256u - S.fade) >> 8, 255u));
 }
 
 /* The lens at S.scale over rows [y1, y2). Returns the row up to which the
@@ -374,27 +417,36 @@ static void morse_row(uint8_t *d, int y)
 static int put_lens(int y1, int y2)
 {
     const int half = SOS_LENS_H * S.scale / 2048 + 1;
-    const int l1 = LV_MAX(y1, S.cy - half), l2 = LV_MIN(y2, S.cy + half);
+    /* with the other section beside it all rows of that */
+    const int l1 = LV_MAX(y1, beside() ? LV_MIN(S.cy - half, Y_HEAD_H) : S.cy - half);
+    const int l2 = LV_MIN(y2, beside() ? LV_MAX(S.cy + half, Y_LOW) : S.cy + half);
     if (l1 >= l2 || !S.lens_opa) {
         put(y1, y2, NULL, 0, 0);
         return 0;
     }
     const int n = (S.scale * 16 + 512) / 1024;
-    if (S.scale >= STRETCH_FROM && S.work.buf) {
+    /* still far from its place it does not cover what is beside it */
+    if (S.scale >= STRETCH_FROM && S.work.buf && (!beside() || LV_ABS(S.cx) * 1024 <= (S.scale - 1024) * (W / 2))) {
         /* the part that will be seen, with the light over it, then larger. A
          * step of its scale is less than the lens grows in a frame here */
         const unsigned show = S.lens_opa * (256u - S.fade) >> 8;
-        const int w = LV_MIN(W * 16 / n, SOS_LENS_W), out_w = w * n / 16, sx = (SOS_LENS_W - w) / 2;
+        int w = LV_MIN(W * 16 / n, SOS_LENS_W), sx = (SOS_LENS_W - w) / 2, to_x = (W - w * n / 16) / 2;
+        if (S.cx) {                     /* the first pixel that begins on the screen, and where */
+            sx = LV_MAX(0, SOS_LENS_W / 2 - (W / 2 + S.cx) * 16 / n);
+            to_x = ((W / 2 + S.cx) * 16 + (sx - SOS_LENS_W / 2) * n) / 16;
+            w = LV_MIN((W - to_x) * 16 / n, SOS_LENS_W - sx);
+        }
+        const int out_w = w * n / 16;
         const int top = S.cy * 16 - SOS_LENS_H * n / 2;             /* its first row, in 1/16 */
         const int k = LV_MAX(0, (y1 * 16 - top) / n), to_y = LV_MAX(0, (top + k * n + 8) / 16);
         int h = LV_MIN(SOS_LENS_H - k, ((LV_MIN(l2, y2) - to_y) * 16 + n - 1) / n);
         h = LV_MIN(h, (F.h - to_y) * 16 / n);
-        const sos_pic_t *lens = sos_lens_picture(S.src.lens);
+        const sos_pic_t *lens = sos_lens_picture(S.lens);
         sos_job_t a = { .from = lens, .x = sx, .y = k, .w = w, .h = h, .mix = 256u - show,
                         .colour = show >= 256 ? 0 : sos_rgb_mix(SOS_C_BACKGROUND, S.fade_rgb, S.fade * 256u / (256u - show)),
                         .to = S.work.buf->data, .to_w = S.work.w, .to_h = (int)S.work.buf->header.h, .to_x = sx, .to_y = k, .alone = true };
         sos_job_t b = { .from = show >= 256 ? lens : &S.work, .x = sx, .y = k, .w = w, .h = h, .scale16 = n,
-                        .to = F.px, .to_w = F.w, .to_h = F.h, .to_x = (W - out_w) / 2, .to_y = to_y, .alone = true };
+                        .to = F.px, .to_w = F.w, .to_h = F.h, .to_x = to_x, .to_y = to_y, .alone = true };
         put(y1, to_y, NULL, 0, 0);
         put(to_y + h * n / 16, y2, NULL, 0, 0);
         sos_wait();
@@ -434,7 +486,7 @@ static int put_lens(int y1, int y2)
     }
     put(l1, l2, NULL, 0, 0);
     sos_wait();
-    for (int y = l1; y < l2; y++) lens_row(F.px + (size_t)y * (size_t)F.w * SOS_PX, y, false);
+    for (int y = l1; y < l2; y++) lens_row(F.px + (size_t)y * (size_t)F.w * SOS_PX, y, beside());
     return 0;
 }
 
@@ -447,28 +499,18 @@ static bool compose(const sos_fb_t *fb, const lv_area_t *a)
     if (F.w != W || fb->ox || fb->oy || a->x1 || a->y1) return false;
     const int m1 = LV_MAX(0, S.head_y + Y_HEAD_H), m2 = LV_MIN(S.low_y, F.end);
     aside_set(m1);
-    if (S.custom) {
-        /* the section goes into the background, that has the fade */
-        const uint32_t rgb = S.fade_rgb;
-        const unsigned fade = S.fade;
-        const int e1 = LV_MIN(m2, Y_HEAD_H + MID_H);
+    if (S.text) {
+        const int e1 = LV_MIN(m2, Y_HEAD_H + MID_H), f1 = LV_MAX(m1, Y_HEAD_H), r1 = LV_MAX(f1, TEXT_ROW_Y);
+        const int r2 = LV_MAX(f1, TEXT_ROW_Y + TEXT_ROW_H);
         put(m1, Y_HEAD_H, NULL, 0, 0);
         put(LV_MAX(e1, m1), m2, NULL, 0, 0);
-        if (S.mid_opa < 256) {
-            S.fade = 256u - (S.mid_opa * (256u - fade) >> 8);
-            S.fade_rgb = sos_rgb_mix(SOS_C_BACKGROUND, rgb, S.fade ? fade * 256u / S.fade : 0);
-        }
-        const int f1 = LV_MAX(m1, Y_HEAD_H);
-        put(f1, TEXT_ROW_Y, &S.mid, f1 - Y_HEAD_H, 0);
-        put(LV_MAX(f1, TEXT_ROW_Y), LV_MIN(e1, TEXT_ROW_Y + TEXT_ROW_H), sos_row_picture(S.src.text_row),
-            LV_MAX(f1, TEXT_ROW_Y) - TEXT_ROW_Y, 0);
-        put(LV_MAX(f1, TEXT_ROW_Y + TEXT_ROW_H), e1, &S.mid, LV_MAX(f1, TEXT_ROW_Y + TEXT_ROW_H) - Y_HEAD_H, 0);
-        S.fade = fade;
-        S.fade_rgb = rgb;
-    } else if (S.scale == 1024 && S.lens_opa >= 256) {
-        const sos_pic_t *row = sos_row_picture(S.src.row);
+        put_gone(f1, TEXT_ROW_Y, &S.mid, f1 - Y_HEAD_H, S.mid_opa);
+        put_gone(r1, LV_MIN(e1, TEXT_ROW_Y + TEXT_ROW_H), sos_row_picture(S.row), r1 - TEXT_ROW_Y, S.mid_opa);
+        put_gone(r2, e1, &S.mid, r2 - Y_HEAD_H, S.mid_opa);
+    } else if (at_home()) {
+        const sos_pic_t *row = sos_row_picture(S.row);
         put(m1, Y_LENS, NULL, 0, 0);
-        put(Y_LENS, Y_LENS + SOS_LENS_H, sos_lens_picture(S.src.lens), 0, 0);
+        put(Y_LENS, Y_LENS + SOS_LENS_H, sos_lens_picture(S.lens), 0, 0);
         put(Y_LENS + SOS_LENS_H, m2, NULL, 0, 0);
         sos_wait();
         put(ROW_Y, LV_MIN(ROW_Y + ROW_H, m2), row, 0, (W - row->w) / 2);
@@ -560,7 +602,7 @@ void sos_stage_drop(void)
 {
     pic_drop(&S.head, &S.head_x, false);
     pic_drop(&S.low, &S.low_x, false);
-    pic_drop(&S.mid, &S.mid_x, true);
+    pic_drop(&S.mid, &S.mid_x, S.mid_text);
     sos_pic_free(&S.work);
     sos_pic_free(&S.card);
     sos_fast_free(S.strip_px);
@@ -569,11 +611,10 @@ void sos_stage_drop(void)
     S.way = false;
 }
 
-/* What the engine needs for the lens on its way, with the first frame of it.
- * Without fast RAM to spare the lens is drawn where it belongs, slower. */
-static void way_take(void)
+/* Without fast RAM to spare the lens is drawn where it belongs, slower. */
+void sos_stage_ready(void)
 {
-    if (S.way || S.custom || !sos_engine() || !sos_stage_taken()) return;
+    if (S.way || S.text || !sos_engine() || !sos_stage_taken()) return;
     S.way = true;
     S.work = sos_pic_target(SOS_LENS_W, SOS_LENS_H);
     const size_t n = W * SOS_PX * STRIP_ROWS;
@@ -623,30 +664,36 @@ void sos_stage_destroy(void)
     memset(&S, 0, sizeof(S));
 }
 
-bool sos_stage_next(bool custom)
+bool sos_stage_next(int place, int beside)
 {
     if (sos_stage_taken()) return false;
-    S.custom = custom;
+    S.lens = S.src.lens[place];
+    S.row = S.src.row[place];
+    S.text = !S.lens;
     /* the live ones, that are not taken here */
-    bool ok = custom ? sos_row_picture(S.src.text_row)->buf != NULL
-                     : sos_lens_picture(S.src.lens)->buf && sos_row_picture(S.src.row)->buf;
-    /* the low part is the last one: with it they are all there */
-    if (ok && custom && !S.mid_x) ok = pic_take(S.src.mid, &S.mid, &S.mid_x);
-    else if (ok && !S.head_x) ok = pic_take(S.src.head, &S.head, &S.head_x);
-    else if (ok) ok = grow_ready() && pic_take(S.src.low, &S.low, &S.low_x);
+    bool ok = sos_row_picture(S.row)->buf && (!S.lens || sos_lens_picture(S.lens)->buf);
+    const int mid = S.text ? place : beside;
+    if (ok && mid >= 0 && !S.low_x && !S.mid_x) {
+        S.mid_text = !S.src.lens[mid];
+        ok = pic_take(S.src.pane[mid], &S.mid, &S.mid_x);
+    } else if (ok && !S.low_x) {
+        ok = pic_take(S.src.low, &S.low, &S.low_x);
+    } else if (ok) {                    /* the last one: with it they are all there */
+        ok = grow_ready() && pic_take(S.src.head, &S.head, &S.head_x);
+    }
     if (!ok) sos_stage_drop();          /* no memory: the page changes without the movement */
-    return ok && !S.low_x;
+    return ok && !S.head_x;
 }
 
-bool sos_stage_take(bool custom)
+bool sos_stage_take(int place)
 {
     sos_stage_drop();
-    while (sos_stage_next(custom)) {
+    while (sos_stage_next(place, -1)) {
     }
     return sos_stage_taken();
 }
 
-bool sos_stage_taken(void) { return S.low_x != NULL; }
+bool sos_stage_taken(void) { return S.head_x != NULL; }
 
 /* ---- the movements ------------------------------------------------------------------- */
 
@@ -655,8 +702,9 @@ static void still(void)
     S.head_y = 0;
     S.low_y = Y_LOW;
     S.scale = 1024;
+    S.cx = 0;
     S.cy = GLASS_CY;
-    S.lens_opa = S.row_opa = S.mid_opa = 256;
+    S.lens_opa = S.row_opa = S.mid_opa = S.hold = 256;
     S.fade = 0;
     S.fade_rgb = 0;
     S.card_y1 = S.card_y2 = 0;
@@ -697,10 +745,32 @@ void sos_stage_dim(int dim, int32_t card_y, int32_t card_h)
     shown(SOS_AREA_H);
 }
 
-void sos_stage_part(int t)
+/* the gold line in the picture of the head, that slides on under it */
+static void line_put(int l, int r)
+{
+    for (int y = Y_TAB_LINE; sos_stage_taken() && y < Y_TAB_LINE + 2; y++) {
+        uint8_t *d = sos_pic_row(&S.head, y);
+        const uint32_t end = sos_rgb_mix(SOS_C_BACKGROUND, SOS_C_GOLD, 192);       /* it is round, a little */
+        l = LV_CLAMP(0, l, W - 2);
+        r = LV_CLAMP(l + 2, r, W);
+        sos_px_fill(d, SOS_C_BACKGROUND, W);
+        sos_px_fill(d + l * SOS_PX, SOS_C_GOLD, r - l);
+        sos_px_fill(d + l * SOS_PX, end, 1);
+        sos_px_fill(d + (r - 1) * SOS_PX, end, 1);
+        S.head_x[y][0] = 0;
+        S.head_x[y][1] = W;
+    }
+}
+
+void sos_stage_part(int t, const sos_stage_slide_t *s)
 {
     int p = sos_ease(t), g = sos_ease_grow(t);
     still();
+    if (s) {
+        S.cx = LV_CLAMP(-W, s->dx, W);
+        S.hold = s->hold;
+        line_put(s->line_l, s->line_r);
+    }
     S.head_y = -HEAD_AWAY * p / SOS_ONE;
     S.low_y = Y_LOW + LOW_AWAY * p / SOS_ONE;
     S.scale = 1024 + (GROW_TO - 1024) * g / SOS_ONE;
@@ -709,7 +779,7 @@ void sos_stage_part(int t)
     S.mid_opa = 256u - part_of(t, 0, 614);          /* .6 */
     S.fade_rgb = 0xFFFFFF;
     S.fade = part_of(t, 461, SOS_ONE);              /* from .45 on */
-    way_take();
+    sos_stage_ready();
     shown(SOS_SCREEN_H);
 }
 
@@ -724,7 +794,7 @@ void sos_stage_return(int t)
     S.lens_opa = S.mid_opa = (unsigned)(p / 4);
     S.row_opa = part_of(t, 0, SOS_ONE);
     S.fade = 256u - part_of(t, 0, 717);             /* out of the dark, .7 of the time */
-    way_take();
+    sos_stage_ready();
     shown(SOS_SCREEN_H);
 }
 

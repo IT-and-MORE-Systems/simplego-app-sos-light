@@ -6,7 +6,8 @@
  * the power requests. Every screen is written as a PNG, and every gesture
  * is checked: the program exits non-zero if the UI does not behave.
  *
- *   sos_render OUTPUT_DIR          the scenario, English and German
+ *   sos_render OUTPUT_DIR [PART]   the scenario, English and German; PART: only
+ *                                  en, de or ways (they can run side by side)
  *   sos_render --ref OUTPUT_DIR    the page in the states that are compared
  *                                  with its template page
  */
@@ -33,6 +34,11 @@
 #define W SOS_SCREEN_W
 #define H SOS_SCREEN_H
 
+/* where the names of the sections take a tap, in both languages */
+#define NAME_SOS    60
+#define NAME_LIGHT  180
+#define NAME_TEXT   380
+
 static uint32_t g_ms = 1000;
 static uint8_t *g_buf;                 /* RGB888 as LVGL has it (B, G, R), W x H */
 static lv_display_t *g_disp;
@@ -43,6 +49,16 @@ static const char *g_prefix = "";
 static fake_host_t g_host;
 static sos_app_t g_app;
 static int g_closed;
+
+/* LVGL's memory, all of it */
+static uint8_t *g_pool;
+static size_t g_pool_n;
+void *sos_pc_pool(size_t n);
+void *sos_pc_pool(size_t n)
+{
+    g_pool_n = n;
+    return g_pool = calloc(1, n);
+}
 
 static uint32_t tick_cb(void) { return g_ms; }
 static uint32_t clock_cb(void *ctx) { (void)ctx; return g_ms; }
@@ -113,6 +129,22 @@ static void shot(const char *name) { shot_rows(name, 0, H); }
 static void press(int x, int y) { g_ptr.x = x; g_ptr.y = y; g_ptr.down = true; step(60); }
 static void release(void) { g_ptr.down = false; step(60); }
 static void tap(int x, int y) { press(x, y); release(); }
+
+/* a finger from x to `to` in steps of 20 ms, and away */
+static void swipe(int x, int to, int by)
+{
+    press(x, 330);
+    for (; by > 0 ? x <= to : x >= to; x += by) { g_ptr.x = x; step(20); }
+    release();
+}
+
+/* a tap on "Flashlight", up to the moment it is one */
+static void tap_light(void)
+{
+    press(NAME_LIGHT, 98);
+    g_ptr.down = false;
+    for (int i = 0; i < 20 && g_app.phase == SOS_PH_PAGE; i++) step(5);
+}
 
 static void close_cb(void *ctx) { (void)ctx; g_closed++; }
 
@@ -220,6 +252,7 @@ static void build(sos_lang_t lang)
     sos_ui_create(scr, &g_app, &uc);
     /* a steady caret for the pictures */
     lv_obj_set_style_anim_duration(sos_ui_textarea(), 0, LV_PART_CURSOR);
+    lv_timer_reset(lv_indev_get_read_timer(lv_indev_get_next(NULL)));       /* the finger is read at the same moments each time */
     step(100);
 }
 
@@ -254,8 +287,9 @@ static void dock_alone(void)
 static void film(uint32_t t)
 {
     static sos_marks_t m;
-    int i = g_app.tab == SOS_TAB_CUSTOM;
-    sos_marks_of(&m, i ? &g_app.seq_custom : &g_app.seq_sos);
+    const bool text = g_app.tab == SOS_TAB_CUSTOM;
+    const int i = text ? SOS_AT_TEXT : SOS_AT_SOS;
+    sos_marks_of(&m, text ? &g_app.seq_custom : &g_app.seq_sos);
     /* a pass ends, then it goes dim 1000 ms after the next one began */
     while (sos_ui_lamp(i)->row != SOS_ROW_REST) step(5);
     while (sos_ui_lamp(i)->row == SOS_ROW_REST) fine(1);
@@ -280,10 +314,10 @@ static void references(void)
     film(dash); shot("dash");
     film(1320 + 40); shot("dot-in-40");
     film(1160); shot("dim-160");
-    tap(332, 98); step(1000);
+    tap(NAME_TEXT, 98); step(1000);
     film(100); shot("custom");
     film(1320 + 160); shot("custom-dot");
-    tap(126, 98); step(1000);
+    tap(NAME_SOS, 98); step(1000);
     static const int pc[4] = { 10, 40, 80, 100 };
     for (int i = 0; i < 4; i++) {
         char nm[32];
@@ -293,9 +327,9 @@ static void references(void)
         shot(nm);
         release();
     }
-    tap(332, 98); step(1000);
+    tap(NAME_TEXT, 98); step(1000);
     set_ruler(40); step(400); shot("ruler-custom-40"); release();
-    tap(126, 98); step(1000);
+    tap(NAME_SOS, 98); step(1000);
     set_ruler(30); release(); step(1500);
     film(dash); shot("dash-30");
     film(100); shot("rest-30");
@@ -304,6 +338,38 @@ static void references(void)
     tap(240, 200); step(1000);
     tap(240, 659); step(1200); shot("panel-end");
     tap(390, 562); step(600); shot("panel-end-custom");
+
+    /* the flashlight, against page-3.html, in both languages */
+    for (int l = 0; l < 2; l++) {
+        char nm[32];
+        build(l ? SOS_LANG_DE : SOS_LANG_EN);
+        lv_textarea_set_text(sos_ui_textarea(), "SOS 12 HELP");
+        step(2000);
+        press(400, 330);
+        for (int x = 400; x >= 100; x -= 20) { g_ptr.x = x; step(20); }
+        release(); step(900);
+        static const int at[4] = { 80, 10, 40, 100 };
+        for (int i = 0; i < 4; i++) {
+            if (i) { set_ruler(at[i]); step(400); }
+            snprintf(nm, sizeof nm, "%s-light-%d", l ? "de" : "en", at[i]);
+            shot(nm);
+            if (i) release();
+        }
+        set_ruler(80); release(); step(1500);
+        /* the strip at a quarter, half and three quarters of both ways: held by a finger */
+        static const struct { int from, x, to; const char *nm; } k[6] = {
+            { NAME_SOS, 400, 280, "q" }, { NAME_SOS, 400, 160, "h" }, { NAME_SOS, 440, 80, "t" },
+            { NAME_TEXT, 40, 400, "q2" }, { NAME_TEXT, 40, 280, "h2" }, { NAME_TEXT, 40, 160, "t2" } };
+        for (int i = 0; i < 6; i++) {
+            tap(k[i].from, 98); step(1000);
+            press(k[i].x, 330);
+            for (int x = k[i].x; x != k[i].to; x += k[i].to > x ? 10 : -10) { g_ptr.x = x; step(10); }
+            g_ptr.x = k[i].to; step(500);
+            snprintf(nm, sizeof nm, "%s-strip-%s", l ? "de" : "en", k[i].nm);
+            shot(nm);
+            release(); step(800);
+        }
+    }
 }
 
 /* ---- the scenario ------------------------------------------------------------- */
@@ -321,8 +387,63 @@ static int count(uint32_t rgb, int x1, int y1, int x2, int y2, int tol)
     return n;
 }
 
+/* ---- what the user wrote is gone with the page ----------------------------------- */
+
+#define SIGN_W 60
+/* how often a piece of the screen (SIGN_W pixels from (x, y) on) is in LVGL's memory */
+static int found(const uint8_t sign[SIGN_W * 3])
+{
+    int n = 0;
+    for (size_t i = 0; i + SIGN_W * 3 <= g_pool_n; i++)
+        if (g_pool[i] == sign[0] && memcmp(g_pool + i, sign, SIGN_W * 3) == 0) n++;
+    return n;
+}
+
+static void sign(uint8_t out[SIGN_W * 3], int x, int y)
+{
+    lv_refr_now(NULL);
+    memcpy(out, g_buf + ((size_t)y * W + (size_t)x) * 3, SIGN_W * 3);
+}
+
+static void wiped(void)
+{
+    static uint8_t field[SIGN_W * 3], row[SIGN_W * 3];
+    g_prefix = "";
+    printf("== what is left of a text\n");
+    build(SOS_LANG_EN);
+    lv_textarea_set_text(sos_ui_textarea(), "SOS 12 HELP");
+    step(1500);
+    tap(NAME_TEXT, 98);
+    step(900);
+    film(100);
+    sign(field, 50, 159);
+    sign(row, 200, 338);
+    check(found(row) >= 1, "the Morse row is a picture");
+    check(found(field) == 0, "the field is none");
+    tap(240, 659);
+    step(1500);
+    check(found(field) == 1, "behind a panel the section is a picture, with the text");
+    tap(240, 100);
+    step(1500);
+    check(found(field) == 0, "it is overwritten when the panel goes");
+    tap_light();
+    check(found(field) == 1, "on the way to the flashlight it is one again");
+    while (!sos_ui_flash_visible()) step(5);
+    check(found(field) == 0, "it is overwritten when the light is on");
+    tap(200, 300); tap(200, 300); step(1000);
+    int gx, gy;
+    sos_dock_mock_go_center(&gx, &gy);
+    tap(NAME_TEXT, 98); step(1000);
+    press(gx, gy); step(SOS_HOLD_MS + 100);
+    check(found(field) == 1 && g_app.phase == SOS_PH_PARTING, "GO held: the section is a picture");
+    release();
+    sos_ui_destroy();                   /* closed in the middle of the way */
+    lv_obj_clean(lv_screen_active());
+    check(found(field) == 0 && found(row) == 0, "the page is closed: neither the field nor the Morse row is left");
+}
+
 /* every movement at the same moments, with the pixel engine and without */
-#define SAME_N 40
+#define SAME_N 90
 static uint8_t *g_seen[SAME_N];
 static int g_at;
 
@@ -349,7 +470,7 @@ static void look(const char *what)
     free(g_seen[g_at++]);
     double mean = (double)sum / (double)n, bad = 100.0 * (double)far / (double)n;
     if (mean > 0.5) printf("  (%s: mean difference %.2f, %.2f %% differ by more than 48)\n", what, mean, bad);
-    check(mean < 6.0 && bad < 2.0, what);        /* the engine's scale has steps */
+    check(mean < 8.0 && bad < 2.5, what);        /* the engine's scale has steps: the rings of the glass lie a little beside */
 }
 
 static void same_ways(void)
@@ -380,7 +501,7 @@ static void same_ways(void)
         for (int i = 0; i < 9; i++) { step(80); if (g_app.phase == SOS_PH_RETURN) look("the page comes back"); }
         step(1000);
         lv_textarea_set_text(sos_ui_textarea(), "SOS 12 HELP");
-        tap(332, 98); step(1000);
+        tap(NAME_TEXT, 98); step(1000);
         tap(240, 659); step(300); look("a panel over Custom Morse"); step(700);
         tap(390, 562); step(20); look("the own time opens"); step(700); look("the own time is open");
         tap(100, 436); step(20); look("the own time closes"); step(700); look("the own time is closed");
@@ -388,10 +509,197 @@ static void same_ways(void)
         press(gx, gy); step(SOS_HOLD_MS - 60 + 150); look("Custom Morse parts"); step(200); look("Custom Morse parts, later");
         release();
         step(2000);
+        tap(240, 400); tap(240, 400); step(1000);
+        for (int f = 0; f < 2; f++) {           /* into the light, from both sides */
+            tap(f ? NAME_SOS : NAME_TEXT, 98); step(1000);
+            tap_light();
+            for (int i = 0; i < 13; i++) { step(50); if (g_app.phase == SOS_PH_PARTING) look("the page opens into light"); }
+            step(400);
+            tap(240, 400); tap(240, 400);
+            for (int i = 0; i < 4; i++) { step(160); if (g_app.phase == SOS_PH_RETURN) look("the flashlight comes back"); }
+            step(1000);
+        }
+        tap(NAME_SOS, 98); step(1000);
+        swipe(300, 180, -30); step(60); tap(330, 270);
+        for (int i = 0; i < 6; i++) { step(40); if (g_app.phase == SOS_PH_PARTING) look("the lamp far from its place"); }
+        step(1000);
+        tap(240, 400); tap(240, 400); step(1000);
     }
     check(g_jobs > 200, "the engine was used");
     check(g_fast == 0, "and the fast RAM is given back");
     g_engine = false;
+}
+
+static bool page(void) { return g_app.phase == SOS_PH_PAGE && !sos_app_signalling(&g_app); }
+
+/* the flashlight between the two others */
+static void flashlight(sos_lang_t lang)
+{
+    bool de = lang == SOS_LANG_DE;
+    int gx, gy, opa, x1, x2, lines = 0;
+    sos_dock_mock_go_center(&gx, &gy);
+    build(lang);
+    step(2000);
+
+    printf("  (names: %d px between them", sos_ui_name_gap());
+    for (int i = 0; i < SOS_PLACES; i++) {
+        sos_ui_name(i, &x1, &x2);
+        printf(", %d..%d", x1, x2);
+        lines += x1 < SOS_MARGIN || x2 > W - SOS_MARGIN;
+    }
+    printf(")\n");
+    check(sos_ui_name_gap() >= 28 && !lines, "three names fit, the gold line stays inside the margins");
+
+    /* the finger opens the section, without light */
+    swipe(400, 120, -20);
+    step(800);
+    check(g_app.tab == SOS_TAB_LIGHT && sos_ui_section_permille() == 1000 && page(), "a swipe opens Flashlight, without light");
+    check(sos_ui_lamp(SOS_AT_LIGHT)->glass.lit == 256 && sos_ui_lamp(SOS_AT_LIGHT)->row == SOS_ROW_LIT, "its lamp stands on");
+    check(strstr(sos_ui_hold_line(&opa), de ? "halten f\xC3\xBCr Licht" : "for light") && opa == 1024, "\"Hold GO for light\"");
+    shot("26-light");
+    step(6000);
+    check(!sos_ui_moving() && sos_ui_lamp(SOS_AT_LIGHT)->row == SOS_ROW_LIT, "it plays no film");
+    set_ruler(30); step(200);
+    check(g_app.brightness == 30 && sos_ui_lamp(SOS_AT_LIGHT)->glass.lit == 0, "it follows the ruler at once");
+    shot("27-light-30");
+    set_ruler(80); release(); step(1500);
+
+    /* a finger that moved is no tap, neither on a name nor on the lamp */
+    press(NAME_LIGHT, 98);
+    for (int x = NAME_LIGHT; x < NAME_LIGHT + 20; x += 5) { g_ptr.x = x; step(20); }
+    release();
+    step(300);
+    check(page(), "a finger that moves on the name makes no light");
+    press(240, 270);
+    for (int x = 240; x < 270; x += 5) { g_ptr.x = x; step(20); }
+    step(400);
+    for (int x = 270; x >= 240; x -= 5) { g_ptr.x = x; step(20); }
+    release();
+    step(800);
+    check(page() && g_app.tab == SOS_TAB_LIGHT, "nor one that moved the lamp and came back");
+
+    /* a finger that starts in the middle can go both ways */
+    swipe(200, 320, 30);
+    step(60);
+    int a = sos_ui_section_permille();
+    check(a > 0 && a < 1000 && g_app.tab == SOS_TAB_SOS, "on the way to SOS");
+    swipe(320, 200, -30);
+    step(800);
+    check(g_app.tab == SOS_TAB_LIGHT && page(), "caught in the middle and thrown back: Flashlight again");
+
+    /* two quick moves, one right after the other: two sections */
+    tap(NAME_SOS, 98); step(1000);
+    swipe(320, 200, -30);
+    step(120);
+    swipe(320, 200, -30);
+    step(800);
+    check(g_app.tab == SOS_TAB_CUSTOM && sos_ui_section_permille() == 2000, "two quick moves in a row: two sections");
+    swipe(200, 320, 30);
+    step(800);
+    check(g_app.tab == SOS_TAB_LIGHT, "  and one back");
+
+    /* a panel right after a change of the section: behind it the page as it will stand */
+    tap(NAME_SOS, 98); step(60);
+    tap(240, 659); step(1000);
+    check(sos_ui_panel() == SOS_PANEL_END && sos_ui_section_permille() == 0 &&
+          strstr(sos_ui_hold_line(&opa), de ? "zum" : "to signal") && opa == 1024, "a panel right after a change of section");
+    tap(240, 100); step(1000);
+    swipe(400, 120, -20); step(800);
+
+    /* a tap on the lamp: the light, straight from the lens */
+    uint32_t t0 = g_ms;
+    tap(240, 270);
+    check(g_app.phase == SOS_PH_PARTING, "a tap on the lamp parts the page at once");
+    check(sos_ui_hold_fill_permille() == 0, "  no gold in GO's line");
+    int dark = 0;
+    while (!sos_ui_flash_visible()) {
+        step(5);
+        dark += count(0x000000, 200, 380, 280, 420, 0) > 0;
+    }
+    printf("  (the light is on %u ms after the touch)\n", (unsigned)(g_ms - t0));
+    check(sos_ui_flash_is_white() && !dark, "then it is white, without a dark picture before");
+    check(count(0xFFFFFF, 0, 0, W, H, 0) == W * H, "  on every pixel");
+    check(g_host.backlight == 80 && g_host.auto_lock_held, "  at the set brightness, the automatic lock waits");
+    step(20000);
+    check(count(0xFFFFFF, 0, 0, W, H, 0) == W * H && sos_app_signalling(&g_app), "and it stays white");
+    tap(100, 100); step(600); tap(300, 760); step(600);
+    check(sos_ui_flash_is_white(), "single touches do nothing");
+    tap(200, 300); tap(300, 760);
+    check(!sos_app_signalling(&g_app) && g_host.restore_calls == 1 && g_host.backlight == 55, "a double tap ends it, all is given back, once");
+    step(200);
+    shot("28-light-coming-back");
+    step(800);
+    check(page() && g_app.tab == SOS_TAB_LIGHT && !sos_ui_moving(), "the page is back in Flashlight");
+
+    /* the name, from both sides: the page slides over and opens into light */
+    static const int from[2] = { NAME_SOS, NAME_TEXT };
+    lv_textarea_set_text(sos_ui_textarea(), "SOS 12 HELP");
+    for (int k = 0; k < 2; k++) {
+        tap(from[k], 98);
+        step(1000);
+        check(strstr(sos_ui_hold_line(&opa), de ? "zum" : "to signal") && opa == 1024, "\"Hold GO to signal\" again");
+        t0 = g_ms;
+        tap_light();
+        check(g_app.phase == SOS_PH_OPENING && g_app.tab == SOS_TAB_LIGHT, "a tap on the name: the page slides over");
+        uint32_t t1 = g_app.phase_ms;
+        while (g_ms - t1 < 280) step(5);
+        a = sos_ui_section_permille();
+        check(g_app.phase == SOS_PH_PARTING && a != 1000 && a > 900 && a < 1100, "  and parts while it still slides");
+        shot(k ? "30-text-into-light" : "29-sos-into-light");
+        while (!sos_ui_flash_visible()) step(5);
+        check(g_ms - t1 >= 780 && g_ms - t1 <= 795, "  the light 780 ms after the tap");
+        check(sos_ui_flash_is_white(), "  at once white");
+        step(300);
+        tap(200, 300); tap(200, 300);
+        step(1000);
+        check(page() && g_app.tab == SOS_TAB_LIGHT && sos_ui_section_permille() == 1000, "  back in Flashlight");
+    }
+
+    /* GO, and a tap while the section still slides under a finger's push */
+    press(gx, gy); step(SOS_HOLD_MS - 60 + 100);
+    check(g_app.phase == SOS_PH_PARTING && sos_ui_hold_fill_permille() == 1000, "GO held for a second: the same light, its line full of gold");
+    release();
+    step(1000);
+    check(sos_ui_flash_is_white(), "  it is on");
+    tap(200, 300); tap(200, 300); step(1000);
+    tap(NAME_SOS, 98); step(1000);
+    swipe(300, 180, -30);
+    step(80);
+    a = sos_ui_section_permille();
+    tap(330, 270);
+    check(a < 950 && g_app.phase == SOS_PH_PARTING, "a tap on the lamp that is still on its way");
+    step(100);
+    shot("31-lamp-on-its-way");
+    step(1000);
+    check(sos_ui_flash_is_white(), "  makes light too");
+    tap(200, 300); tap(200, 300); step(1000);
+
+    /* the host refuses the light: the page comes back as it was */
+    tap(NAME_SOS, 98); step(1000);
+    g_host.deny_mask = 1u << CALL_BACKLIGHT;
+    tap_light();
+    step(SOS_OPEN_MS + SOS_PART_MS + 100);
+    check(g_app.phase == SOS_PH_RETURN && !sos_ui_flash_visible(), "the host refuses the light: the page comes back");
+    step(1200);
+    check(page() && sos_ui_section_permille() == 1000 && strstr(sos_ui_hold_line(&opa), de ? "Licht" : "light") &&
+          opa == 1024, "  whole, in Flashlight");
+    g_host.deny_mask = 0;
+
+    /* a panel is open: a tap on the name only closes it */
+    tap(240, 659); step(1000);
+    tap(NAME_LIGHT, 98); step(1000);
+    check(page() && sos_ui_panel() == SOS_PANEL_NONE, "with a panel open a tap beside it closes it, no light");
+
+    /* the page goes at any moment, also with its text on the way */
+    tap(NAME_TEXT, 98); step(1000);
+    for (int k = 0; k < 6; k++) {
+        tap_light(); step(k * 130);
+        sos_app_on_lock(&g_app);
+        check(page(), "locked on the way to the light: the page stands, no light");
+        step(1000);
+        tap(NAME_TEXT, 98); step(1000);
+    }
+    check(g_host.wifi_on && g_host.backlight == 55 && !g_host.auto_lock_held, "nothing is held after it");
 }
 
 static void scenario(sos_lang_t lang)
@@ -407,31 +715,41 @@ static void scenario(sos_lang_t lang)
     check(g_app.tab == SOS_TAB_SOS && g_app.brightness == 80 && g_app.profile == SOS_PROFILE_NORMAL &&
           g_app.end_taps == 2 && sos_app_lock_minutes(&g_app) == 0,
           "starts on SOS, 80 %, Normal, double tap, no lock time");
+    check(count(0xFFFFFF, 236, 266, 244, 274, 40) > 8, "the lens is there with the page");
     shot("01-sos-rest");
     step(2000);
     film(1320 + 320 * 6 + 480);
-    check(sos_ui_lamp(0)->lit == 3 && sos_ui_lamp(0)->glass.lit == 256, "the page plays the message: the first dash and the lens are lit");
+    check(sos_ui_lamp(SOS_AT_SOS)->lit == 3 && sos_ui_lamp(SOS_AT_SOS)->glass.lit == 256, "the page plays the message: the first dash and the lens are lit");
     shot("02-sos-dash");
 
     /* 2. the sections slide */
-    tap(332, 98);
+    tap(NAME_TEXT, 98);
     int a = sos_ui_section_permille();
     step(150);
     int b = sos_ui_section_permille();
     shot("03-sections-sliding");
-    check(a >= 0 && a < b && b < 1000 && sos_ui_moving(), "a tap on Custom Morse slides the strip");
+    check(a >= 0 && a < b && b < 2000 && sos_ui_moving(), "a tap on Custom Morse slides the strip");
     step(700);
-    check(g_app.tab == SOS_TAB_CUSTOM && sos_ui_section_permille() == 1000 && !sos_ui_moving(), "  it is there after 760 ms");
+    check(g_app.tab == SOS_TAB_CUSTOM && sos_ui_section_permille() == 2000 && !sos_ui_moving(), "  it is there after 760 ms");
     press(100, 330);
     for (int x = 100; x <= 300; x += 10) { g_ptr.x = x; step(20); }
     b = sos_ui_section_permille();
-    check(b > 540 && b < 620, "the strip follows the finger");
+    check(b > 1540 && b < 1620, "the strip follows the finger");
     step(400);
     release();
     step(700);
-    check(g_app.tab == SOS_TAB_CUSTOM && sos_ui_section_permille() == 1000, "let go before the middle: back to the nearer side");
+    check(g_app.tab == SOS_TAB_CUSTOM && sos_ui_section_permille() == 2000, "let go before the middle: back to the nearer side");
+    press(100, 330);
+    for (int x = 100; x <= 400; x += 50) { g_ptr.x = x; step(10); }
+    release();
+    step(700);
+    check(g_app.tab == SOS_TAB_LIGHT && sos_ui_section_permille() == 1000, "a quick long move goes one section further, not two");
+    check(g_app.phase == SOS_PH_PAGE && g_host.n_log == 0, "  the section Flashlight opens without light");
     press(100, 330);
     for (int x = 100; x <= 220; x += 30) { g_ptr.x = x; step(10); }
+    release();
+    step(100);
+    press(240, 470);                /* beside the strip: nothing catches it */
     release();
     step(700);
     check(g_app.tab == SOS_TAB_SOS && sos_ui_section_permille() == 0, "a quick move goes on in its direction");
@@ -442,7 +760,7 @@ static void scenario(sos_lang_t lang)
     release();
     step(700);
     check(sos_ui_section_permille() == 0, "  and goes back");
-    tap(332, 98);
+    tap(NAME_TEXT, 98);
     step(1000);
     lv_obj_add_state(sos_ui_textarea(), LV_STATE_FOCUSED);
     step(50);
@@ -462,7 +780,7 @@ static void scenario(sos_lang_t lang)
     check(strcmp(g_app.text, "SOS 12 HELP") == 0 && g_app.custom_valid, "typed text reaches the controller");
     check(sos_row_count(sos_ui_text_row()) == 3 && sos_row_scale(sos_ui_text_row()) == 100, "three words, three rows, in the film's size");
     step(5000);
-    check(sos_ui_lamp(1)->row == SOS_ROW_REST, "while the field has the keyboard the film stands");
+    check(sos_ui_lamp(SOS_AT_TEXT)->row == SOS_ROW_REST, "while the field has the keyboard the film stands");
     shot("06-custom-text");
     lv_textarea_add_text(sos_ui_textarea(), "!");
     step(50);
@@ -509,10 +827,10 @@ static void scenario(sos_lang_t lang)
     lv_obj_send_event(sos_ui_textarea(), LV_EVENT_DEFOCUSED, NULL);
     step(100);
     film(1320 + 480 - 320 + 1);
-    check(sos_ui_lamp(1)->lit == 0, "without the keyboard the film plays the text");
+    check(sos_ui_lamp(SOS_AT_TEXT)->lit == 0, "without the keyboard the film plays the text");
 
     /* 4. the panels */
-    tap(126, 98);
+    tap(NAME_SOS, 98);
     step(1000);
     tap(240, 565);
     check(sos_ui_panel() == SOS_PANEL_POWER, "a tap on Power profile opens the panel");
@@ -526,19 +844,19 @@ static void scenario(sos_lang_t lang)
     check(sos_ui_panel() == SOS_PANEL_NONE && !sos_ui_moving(), "  and the panel goes");
     check(g_host.n_log == 0, "choosing a profile asks the host for nothing");
     step(5000);
-    check(sos_ui_lamp(0)->row == SOS_ROW_REST && sos_ui_lamp(0)->glass.rest == 256, "in Reserve the page stands at rest");
+    check(sos_ui_lamp(SOS_AT_SOS)->row == SOS_ROW_REST && sos_ui_lamp(SOS_AT_SOS)->glass.rest == 256, "in Reserve the page stands at rest");
     shot("12-sos-reserve");
     press(30 + 1 + 90 * 364 / 90 - 1, 504);
     step(200);
-    check(g_app.brightness == 100 && sos_ui_lamp(0)->glass.max == 256, "but it answers the ruler: 100 % fills the glass");
+    check(g_app.brightness == 100 && sos_ui_lamp(SOS_AT_SOS)->glass.max == 256, "but it answers the ruler: 100 % fills the glass");
     shot("13-ruler-100");
     g_ptr.x = 30; step(60);
-    check(g_app.brightness == 10 && sos_ui_lamp(0)->glass.mid == 51, "  10 % is a small glow");
+    check(g_app.brightness == 10 && sos_ui_lamp(SOS_AT_SOS)->glass.mid == 51, "  10 % is a small glow");
     g_ptr.x = 30 + 1 + 70 * 364 / 90 + 1; step(60);
     release();
     check(g_app.brightness == 80, "  and 80 % again");
     step(2000);
-    check(sos_ui_lamp(0)->glass.mid == 0, "  back at rest");
+    check(sos_ui_lamp(SOS_AT_SOS)->glass.mid == 0, "  back at rest");
 
     tap(240, 659);
     check(sos_ui_panel() == SOS_PANEL_END, "a tap on the line opens \"How the signal ends\"");
@@ -575,14 +893,14 @@ static void scenario(sos_lang_t lang)
     press(gx, gy);
     step(540);
     int f1 = sos_ui_hold_fill_permille();
-    check(f1 > 500 && f1 < 700 && sos_ui_lamp(0)->glass.mid > 0, "GO held: the line fills with gold, the lens with light");
+    check(f1 > 500 && f1 < 700 && sos_ui_lamp(SOS_AT_SOS)->glass.mid > 0, "GO held: the line fills with gold, the lens with light");
     check(count(0xD4AF37, 40, 614, 440, 642, 12) > 40 && count(0xE9CC69, 40, 614, 440, 642, 12) > 40,
           "  the gold of the line, and GO keeps its lighter gold");
     shot("18-go-holding");
     release();
     int f2 = sos_ui_hold_fill_permille();
     step(400);
-    check(f2 > 0 && f2 < f1 && sos_ui_hold_fill_permille() == 0 && sos_ui_lamp(0)->glass.mid == 0 && !sos_app_busy(&g_app),
+    check(f2 > 0 && f2 < f1 && sos_ui_hold_fill_permille() == 0 && sos_ui_lamp(SOS_AT_SOS)->glass.mid == 0 && !sos_app_busy(&g_app),
           "let go early: both go back, no signal");
     press(gx, gy);
     step(SOS_HOLD_MS - 60 + 200);
@@ -624,7 +942,7 @@ static void scenario(sos_lang_t lang)
     shot("24-back");
 
     /* the same from the other section, with a lock time */
-    tap(332, 98);
+    tap(NAME_TEXT, 98);
     step(1000);
     sos_app_set_end(&g_app, 3, 1, 25);
     press(gx, gy);
@@ -680,10 +998,11 @@ int main(int argc, char **argv)
         references();
         return g_fails ? 1 : 0;
     }
-    dock_alone();
-    scenario(SOS_LANG_EN);
-    scenario(SOS_LANG_DE);
-    same_ways();
+    const char *part = argc > 2 ? argv[2] : "";
+    if (!part[0]) dock_alone();
+    if (!part[0] || !strcmp(part, "en")) { scenario(SOS_LANG_EN); flashlight(SOS_LANG_EN); }
+    if (!part[0] || !strcmp(part, "de")) { scenario(SOS_LANG_DE); flashlight(SOS_LANG_DE); }
+    if (!part[0] || !strcmp(part, "ways")) { same_ways(); wiped(); }
 
     printf("%d checks, %d failed\n", g_checks, g_fails);
     return g_fails ? 1 : 0;

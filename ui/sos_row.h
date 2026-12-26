@@ -17,12 +17,15 @@
 lv_obj_t *sos_row_create(lv_obj_t *parent, int32_t w, int32_t h);
 /* The distress signal: one row, 276 wide, in the middle. */
 void sos_row_set_sos(lv_obj_t *row);
+/* The flashlight's line: one light, 276 wide with round ends. */
+void sos_row_set_light(lv_obj_t *row);
 /* A text: each word a row of its own, smaller when the text needs it, in the
  * middle of the picture; NULL: nothing. */
 void sos_row_set_text(lv_obj_t *row, const sos_seq_t *q);
 void sos_row_set(lv_obj_t *row, const sos_lamp_view_t *v);
-/* Row y of the picture over a row of the screen, dst's pixel x and following:
- * at 256 the picture itself, below it only the marks, opa of 256 */
+/* Row y of the picture over a row of the screen (dst: its first pixel), from
+ * its pixel x on, which may lie outside: at 256 the picture itself, below it
+ * the marks and their soft light, opa of 256 */
 void sos_row_over(const lv_obj_t *row, uint8_t *dst, int y, int x, unsigned opa);
 const sos_pic_t *sos_row_picture(const lv_obj_t *row);
 

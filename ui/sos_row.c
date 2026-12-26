@@ -98,6 +98,23 @@ static float bar(float px, float py, float w, float h, float grow)
  * outside the mark only. */
 static void mask_make(mask_t *k, int w, int h)
 {
+    enum { LONG = 64 };                 /* from here on the middle of a bar is all the same */
+    if (w > LONG) {
+        mask_make(k, LONG, h);
+        const mask_t s = *k;
+        const int more = w - LONG, half = s.w / 2;
+        k->w = s.w + more;
+        k->a = s.a ? lv_malloc((size_t)(k->w * k->h)) : NULL;
+        for (int y = 0; k->a && y < k->h; y++) {
+            const uint8_t *a = s.a + y * s.w;
+            uint8_t *d = k->a + y * k->w;
+            memcpy(d, a, (size_t)half);
+            memset(d + half, a[half], (size_t)more);
+            memcpy(d + half + more, a + half, (size_t)(s.w - half));
+        }
+        lv_free(s.a);
+        return;
+    }
     lv_free(k->a);
     k->w = w + 2 * SOS_ROW_GLOW;
     k->h = h + 2 * SOS_ROW_GLOW;
@@ -196,6 +213,16 @@ void sos_row_set_sos(lv_obj_t *o)
     }
     r->n = 9;
     r->rows = 1;
+    r->widest = 276;
+    masks(r);
+    r->shown = false;
+}
+
+void sos_row_set_light(lv_obj_t *o)
+{
+    row_t *r = of(o);
+    r->m[0] = (mark_t){ (int16_t)((r->pic.w - 276) / 2), (int16_t)((r->pic.h - DOT) / 2), 276, DOT };
+    r->n = r->rows = 1;
     r->widest = 276;
     masks(r);
     r->shown = false;
@@ -397,9 +424,23 @@ void sos_row_set(lv_obj_t *o, const sos_lamp_view_t *v)
     if (r->shown && r->now.row == v->row && r->now.row_glow == v->row_glow && r->now.lit == v->lit &&
         r->now.lit_colour == v->lit_colour && r->now.lit_glow == v->lit_glow) return;
     int x1, y1, x2, y2;
-    if (!r->shown || r->now.row != v->row || r->now.row_glow != v->row_glow) {
+    if (!r->shown) {
         mix(r, 0, 0, r->pic.w, r->pic.h, v->row, v->row_glow);
         lv_obj_invalidate(o);
+    } else if (r->now.row != v->row || r->now.row_glow != v->row_glow) {
+        /* the marks alone; with their soft light where it is or was. The rest
+         * of a text's picture is large and does not change */
+        const bool wide = v->row_glow || r->now.row_glow;
+        const bool lit = around(r, r->now.lit, &x1, &y1, &x2, &y2);
+        if (lit && !wide) mix(r, x1, y1, x2, y2, v->row, 0);
+        int l = r->pic.w, t = r->pic.h, e = 0, b = 0;
+        for (int i = 0; around(r, i, &x1, &y1, &x2, &y2); i++) {
+            const mark_t *m = &r->m[i];
+            if (!wide) mix(r, m->x, m->y, m->x + m->w, m->y + m->h, v->row, 0);
+            l = LV_MIN(l, x1), t = LV_MIN(t, y1), e = LV_MAX(e, x2), b = LV_MAX(b, y2);
+        }
+        if (wide) mix(r, l, t, e, b, v->row, v->row_glow);
+        if (e > l) dirty(o, l, t, e, b);
     } else if (around(r, r->now.lit, &x1, &y1, &x2, &y2)) {     /* the one that was lit */
         mix(r, x1, y1, x2, y2, v->row, v->row_glow);
         dirty(o, x1, y1, x2, y2);
@@ -415,16 +456,24 @@ void sos_row_set(lv_obj_t *o, const sos_lamp_view_t *v)
 void sos_row_over(const lv_obj_t *o, uint8_t *dst, int y, int x, unsigned opa)
 {
     const row_t *r = of(o);
-    if (!r->pic.buf || !r->core || y < 0 || y >= r->pic.h) return;
-    uint8_t *d = dst + x * SOS_PX;
+    if (!r->pic.buf || !r->core || !r->glow || y < 0 || y >= r->pic.h) return;
+    const int a = LV_MAX(0, -x), b = LV_MIN(r->pic.w, SOS_SCREEN_W - x);
+    if (a >= b) return;
+    uint8_t *d = dst + (x + a) * SOS_PX;
     if (opa >= 256) {
-        memcpy(d, sos_pic_row(&r->pic, y), (size_t)r->pic.w * SOS_PX);
+        memcpy(d, sos_pic_row(&r->pic, y) + a * SOS_PX, (size_t)(b - a) * SOS_PX);
         return;
     }
-    const uint8_t *c = r->core + y * r->pic.w;
-    for (int i = 0; i < r->pic.w; i++, d += SOS_PX)
-        if (c[i]) put(d, sos_rgb_mix((uint32_t)d[0] | (uint32_t)d[1] << 8 | (uint32_t)d[2] << 16, r->now.row,
-                                     part(c[i]) * opa >> 8));
+    const uint8_t *c = r->core + y * r->pic.w, *g = r->glow + y * r->pic.w;
+    const unsigned glow = r->now.row_glow * opa >> 8;
+    for (int i = a; i < b; i++, d += SOS_PX) {
+        const unsigned s = part(g[i]) * glow >> 8;
+        if (!c[i] && !s) continue;
+        uint32_t v = (uint32_t)d[0] | (uint32_t)d[1] << 8 | (uint32_t)d[2] << 16;
+        if (s) v = sos_rgb_mix(v, GLOW_COLOUR, s);
+        if (c[i]) v = sos_rgb_mix(v, r->now.row, part(c[i]) * opa >> 8);
+        put(d, v);
+    }
 }
 
 const sos_pic_t *sos_row_picture(const lv_obj_t *o) { return &of(o)->pic; }

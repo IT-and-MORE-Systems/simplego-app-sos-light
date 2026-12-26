@@ -62,6 +62,9 @@ bool sos_ui_go_down(void);
 
 lv_obj_t *sos_ui_textarea(void);
 
+/* the sections from left to right; their numbers in the App are others (sos_tab_t) */
+enum { SOS_AT_SOS = 0, SOS_AT_LIGHT, SOS_AT_TEXT, SOS_PLACES };
+
 /* for the PC scenario */
 enum { SOS_PANEL_NONE = 0, SOS_PANEL_POWER, SOS_PANEL_END };
 int       sos_ui_panel(void);
@@ -70,9 +73,12 @@ bool      sos_ui_flash_visible(void);
 bool      sos_ui_flash_is_white(void);
 int       sos_ui_hold_fill_permille(void);      /* the gold fill of "Hold GO to signal", 0..1000 */
 bool      sos_ui_translit_note_visible(void);   /* the note under the field */
-int       sos_ui_section_permille(void);        /* 0: SOS, 1000: Custom Morse */
+int       sos_ui_section_permille(void);        /* 0: SOS, 1000: Flashlight, 2000: Custom Morse */
 lv_obj_t *sos_ui_text_row(void);                /* the row of "Custom Morse" */
-const sos_lamp_view_t *sos_ui_lamp(int section);
+const sos_lamp_view_t *sos_ui_lamp(int place);
+int       sos_ui_name_gap(void);                /* between two names of sections */
+void      sos_ui_name(int place, int *x1, int *x2);     /* the gold line under one */
+const char *sos_ui_hold_line(int *opa);         /* "Hold GO ..." and how far it shows, 0..1024 */
 
 #ifdef __cplusplus
 }

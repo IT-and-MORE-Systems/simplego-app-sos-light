@@ -21,8 +21,8 @@ RANGES = '0x20-0x7E,0xA0-0x17F,0x2013,0x2018-0x201E,0x2022,0x2026,0x20AC'
 FAMILIES = {'400': 'Inter-Regular.ttf', '500': 'Inter-Medium.ttf', '600': 'Inter-SemiBold.ttf'}
 SIZES = {
     '400': [13, 15, 16, 17, 20],
-    '500': [14, 15, 18, 20, 21, 28],
-    '600': [14, 17, 20, 21, 28],
+    '500': [14, 15, 18, 21, 28],
+    '600': [14, 17, 18, 20, 21, 28],
 }
 # the large number of the panel, digits only, and its unit
 NUMBER = 'google-sans-flex-500.ttf'

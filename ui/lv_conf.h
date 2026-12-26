@@ -15,6 +15,13 @@
 #define LV_USE_STDLIB_STRING    LV_STDLIB_BUILTIN
 #define LV_USE_STDLIB_SPRINTF   LV_STDLIB_BUILTIN
 #define LV_MEM_SIZE             (24 * 1024 * 1024)
+/* the renderer looks through it for what should not be left there */
+#ifndef __ASSEMBLY__
+#include <stddef.h>
+extern void *sos_pc_pool(size_t n);
+#endif
+#define LV_MEM_ADR              0
+#define LV_MEM_POOL_ALLOC       sos_pc_pool
 
 #define LV_USE_OS               LV_OS_NONE
 #define LV_USE_LOG              0

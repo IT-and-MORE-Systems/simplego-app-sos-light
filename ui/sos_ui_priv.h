@@ -28,6 +28,10 @@
 #define TEXT_ROW_CY     338     /* the row of "Custom Morse" */
 #define TEXT_ROW_H      204
 #define TEXT_ROW_Y      (TEXT_ROW_CY - TEXT_ROW_H / 2)
+#define Y_TAB_LINE      121     /* the gold line under a section's name, 2 high */
+#define HOLD_CY         178     /* "Hold GO ...", from Y_LOW on, */
+#define HOLD_Y1         156     /* and the rows that only it is in */
+#define HOLD_Y2         198
 
 /* a panel */
 #define SOS_PANEL_X     24
@@ -49,6 +53,7 @@ bool sos_move_step(sos_move_t *m);          /* true: it moved, or arrived just n
 
 sos_app_t *sos_ui_app(void);
 uint32_t   sos_ui_now(void);
+int        sos_ui_place(void);              /* where the chosen section is */
 const char *sos_ui_tr(sos_text_id_t id);
 lv_obj_t *sos_label(lv_obj_t *parent, const lv_font_t *font, uint32_t color);
 bool      sos_text_set(lv_obj_t *label, const char *text);      /* true: it changed */
@@ -66,19 +71,33 @@ void      sos_show(lv_obj_t *o, bool on);
 
 typedef struct {
     lv_obj_t *head, *low;           /* the parts that move away */
-    lv_obj_t *lens, *row;           /* section SOS: the lens and its row (live) */
-    lv_obj_t *mid, *text_row;       /* section Custom Morse: its whole part, and its row (live) */
+    lv_obj_t *pane[SOS_PLACES];     /* the sections, */
+    lv_obj_t *lens[SOS_PLACES];     /* their lens, NULL: none, */
+    lv_obj_t *row[SOS_PLACES];      /* and their row; both live */
 } sos_stage_src_t;
+
+/* The page parts while its section still slides to its place (the flashlight
+ * from another section). */
+typedef struct {
+    int dx;                         /* so far the section is from its place, to the right */
+    int line_l, line_r;             /* the gold line under the names, from and up to */
+    unsigned hold;                  /* the opacity of "Hold GO ...", 0..256 */
+} sos_stage_slide_t;
 
 void sos_stage_create(lv_obj_t *parent, const sos_stage_src_t *src);
 void sos_stage_destroy(void);
-/* the pictures of the page as it is now; custom: with that section */
-bool sos_stage_take(bool custom);
-/* The next of them, where they are taken one by one ahead of a movement.
- * False: there is none left; whether they are there says sos_stage_taken() */
-bool sos_stage_next(bool custom);
+/* the pictures of the page as it is now, with the section at this place */
+bool sos_stage_take(int place);
+/* The next of them, where they are taken one by one ahead of a movement: the
+ * section, the low part, the head. beside: the place whose section still
+ * shows beside it, -1: none. False: there is none left; whether they are
+ * there says sos_stage_taken() */
+bool sos_stage_next(int place, int beside);
 void sos_stage_drop(void);
 bool sos_stage_taken(void);
+/* What else the pixel engine needs for the way of the lens (46 KB of fast RAM,
+ * so not earlier than that). Else the first frame of the way takes it. */
+void sos_stage_ready(void);
 /* the page behind a panel, dim: 0..SOS_ONE; the panel covers card_h rows from
  * card_y on */
 void sos_stage_dim(int dim, int32_t card_y, int32_t card_h);
@@ -86,7 +105,8 @@ void sos_stage_dim(int dim, int32_t card_y, int32_t card_h);
  * is drawn by itself again. Where the picture is higher than card_h,
  * the rows above its row `cut` are left out. False: no picture */
 bool sos_stage_card(lv_obj_t *card, int32_t cut);
-void sos_stage_part(int t);                         /* the way to the signal, 0..SOS_ONE of its time */
+/* the way to the light, 0..SOS_ONE of its time; s NULL: the section is in its place */
+void sos_stage_part(int t, const sos_stage_slide_t *s);
 void sos_stage_return(int t);                       /* and back */
 int  sos_stage_dock(int t, bool back);              /* where the Dock is then, 0..SOS_DOCK_AWAY */
 void sos_stage_hide(void);

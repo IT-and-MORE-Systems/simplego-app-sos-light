@@ -410,7 +410,7 @@ static void gone(void)
 void sos_panel_open(int which)
 {
     if (P.which) return;
-    sos_stage_take(sos_ui_app()->tab == SOS_TAB_CUSTOM);
+    sos_stage_take(sos_ui_place());
     memset(&P.taps, 0, sizeof(P.taps));
     memset(&P.lock, 0, sizeof(P.lock));
     P.which = which;

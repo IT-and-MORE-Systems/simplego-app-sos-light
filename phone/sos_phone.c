@@ -62,13 +62,19 @@ static sos_host_result_t op_bluetooth(void *ctx)
     return SOS_HOST_OK;
 }
 
+static bool flashlight(const page_t *p)
+{
+    const sos_seq_t *q = sos_app_current_seq(&p->app);
+    return q && q->steady;
+}
+
 /* the start asks for the level first: the screen becomes a lamp here, dark
- * until the first light */
+ * until the first flash; the flashlight goes on from the white the page ends in */
 static sos_host_result_t op_backlight(void *ctx, uint8_t percent)
 {
     page_t *p = ctx;
     if (p->h->set_backlight(p->h->ctx, percent) != SG_APP_OK) return SOS_HOST_ERROR;
-    return p->h->lamp(p->h->ctx, true) ? SOS_HOST_OK : SOS_HOST_ERROR;
+    return p->h->lamp(p->h->ctx, flashlight(p) ? SG_APP_LAMP_LIT : SG_APP_LAMP_DARK) ? SOS_HOST_OK : SOS_HOST_ERROR;
 }
 
 static void save(page_t *p);
@@ -76,7 +82,7 @@ static void save(page_t *p);
 static sos_host_result_t op_awake(void *ctx)
 {
     page_t *p = ctx;
-    save(p);                    /* a long signal may end with the battery */
+    if (!flashlight(p)) save(p);        /* a long signal may end with the battery */
     return res(p->h->keep_awake(p->h->ctx));
 }
 
@@ -102,6 +108,14 @@ static void arm(void *ctx)
     uint32_t next;
     bool on;
     if (sos_player_next_edge(&p->app.player, &next, &on)) p->h->light_at(p->h->ctx, next, on);
+}
+
+/* the lamp is there, the player has started */
+static void armed(void *ctx)
+{
+    page_t *p = ctx;
+    if (flashlight(p)) save(p);         /* not before: the way into the light would wait for it */
+    arm(p);
 }
 
 static void light(void *ctx, bool on, uint32_t t)
@@ -264,7 +278,7 @@ static void *page_open(struct _lv_obj_t *parent, const sg_app_page_host_t *host,
     const sos_tools_t tools = { .ctx = p, .engine = engine, .fast = fast, .mix2c = mix2c, .grow = grow };
     const sos_ui_cfg_t uc = {
         .ctx = p, .on_close = chevron, .decode = decode, .keyboard_away = keyboard_away,
-        .dock_shift = dock_shift, .every_frame = every_frame, .tools = &tools, .light = light, .armed = arm,
+        .dock_shift = dock_shift, .every_frame = every_frame, .tools = &tools, .light = light, .armed = armed,
     };
     sos_ui_create(p->scr, &p->app, &uc);
     /* the UI cleared the screen's style, its place and size with it */
@@ -346,8 +360,8 @@ static const sg_hook_t HOOKS[] = {
 static const sg_app_info_t INFO = {
     .line_key = "S_SOS_LINE",
     .about_key = "S_SOS_ABOUT",
-    .does = { "S_SOS_D1", "S_SOS_D2", "S_SOS_D3", "S_SOS_D4", "S_SOS_D5" },
-    .news = { "S_SOS_N1", "S_SOS_N2", "S_SOS_N3" },
+    .does = { "S_SOS_D1", "S_SOS_D2", "S_SOS_D3", "S_SOS_D4", "S_SOS_D5", "S_SOS_D6" },
+    .news = { "S_SOS_N1", "S_SOS_N2", "S_SOS_N3", "S_SOS_N4" },
     .date = 20261226,
     .category_key = "S_AP_C_SAFETY",
     .scope_key = "S_AP_PROFILE",
