@@ -9,11 +9,15 @@ This repository holds the App core and its screens, built and tested on a PC, an
 | Part | Folder | What it does |
 |---|---|---|
 | Morse encoder | `core/src/sos_morse.c` | ITU-R M.1677-1 table, timing in units, the SOS prosign, custom text checks |
-| Signal player | `core/src/sos_player.c` | idle, signalling and stopping states on an injected clock; emits light on and off with timestamps; repeats until stopped |
-| App controller | `core/src/sos_app.c` | tabs, the text field's input filter, brightness, power profile, the GO gestures and every stop path |
+| Signal player | `core/src/sos_player.c` | idle, signalling and stopping states on an injected clock; dark for a moment, then light on and off with timestamps; repeats until stopped |
+| App controller | `core/src/sos_app.c` | sections, the text field's input filter, brightness, power profile, GO's hold, the way to the signal and back, the taps and the lock time that end it, every other stop path |
+| The lamp on the page | `core/src/sos_film.c` | the film's times, the set strength, the ruler, GO's charge, as numbers from a clock: what the lens and the Morse row show. Also the curves of the movements |
+| What is kept | `core/src/sos_saved.c` | the settings as a record, version 2; version 1 is carried over |
 | Host interface | `core/include/sos_host.h` | the only way the App changes anything outside itself |
 | Texts | `core/src/sos_i18n.c` | English and German |
-| Screens | `ui/` | LVGL 9 screens: SOS tab, Custom Morse tab, profile choice, signalling screen; the Morse row and the brightness ruler are single custom-drawn objects |
+| Screens | `ui/sos_ui.c`, `sos_panel.c` | LVGL 9: the page with its two sections on one strip, the panels "Power profile" and "How the signal ends", the step that moves everything |
+| Lens, Morse row, ruler | `ui/sos_lens.c`, `sos_row.c`, `sos_ruler.c` | the lens blended from five pictures; the row mixed from two masks (marks, soft light); the ruler |
+| The big movements | `ui/sos_stage.c`, `sos_draw.c` | the page as pictures, put together row by row into the display's buffer |
 | Dock mock | `ui/sos_dock_mock.c` | a static copy of the host's Dock (starry sky, GO, chevrons, side handles) so the PC screenshots show a whole screen; built to the Dock reference and measured against it by `tools/check_dock.py`. Not part of the App |
 | Phone adapter | `phone/sos_phone.c`, `phone/component.cmake` | the App's descriptor for the Phone's App host, its page, GO's events, `sos_host_t` on the host's requests, the settings it keeps |
 | PC renderer | `ports/pc/` | renders every screen to PNG with LVGL, drives the real widgets with synthetic touches and checks the gestures |
@@ -21,7 +25,7 @@ This repository holds the App core and its screens, built and tested on a PC, an
 ## Data flow
 
 ```
-touch --> LVGL widget --> sos_app (controller) --> sos_player --+--> light on/off --> flash screen
+touch --> LVGL widget --> sos_app (controller) --> sos_player --+--> light on/off --> the host's lamp
                                   |                              |
                                   +---- sos_host (requests) <----+   power profile, backlight, restore
 ```
@@ -39,7 +43,7 @@ The shortest light-plus-dark pair is two units, which at 200 ms is 400 ms: at mo
 Described in full at the top of `core/include/sos_host.h`. In short:
 
 1. The App asks for grants (keep the screen awake, set the backlight, suspend background apps, pause Wi-Fi, pause Bluetooth). The host does the work and remembers the previous state.
-2. The App asks for the restore on every stop path: tap on GO, App closed, lock, error. The host puts everything back.
+2. The App asks for the restore on every stop path: the taps, App closed, lock, error. The host puts everything back.
 3. If the App ends without asking, the host restores by itself. The App never relies on that, the host never relies on the App.
 4. A request that only saves power (a pause) may be refused: the signal goes on and the player records that it ran degraded. A refused backlight or keep-awake grant means no signal is possible: nothing starts and everything is given back.
 
@@ -53,9 +57,35 @@ Described in full at the top of `core/include/sos_host.h`. In short:
 
 The profile applies only while signalling. The backlight level and the keep-awake request are made for every profile.
 
-## Gestures
+## To the signal and back
 
-Holding GO for one second starts the signal. A tap on GO stops it. Only GO stops it: while signalling, the flash screen swallows every other touch. The finger that started the signal does not stop it when it lifts.
+| Phase | Time | What happens |
+|---|---|---|
+| GO is held | 1000 ms | the lens fills to the set strength, the line fills with gold; let go early, both go back |
+| the page parts | 560 ms | head up, everything below the lens and the Dock down, the lens grows into white |
+| dark | 400 ms | the lamp is on the screen, the backlight off; the player has started and tells its first edge |
+| signal | until it ends | white or black, nothing else |
+| the page comes back | 760 ms | dark at once, then the parts slide back |
+
+GO does nothing in any phase but the first. A touch counts anywhere on the screen, when the finger is set down: two (or three) with at most 450 ms between one and the next end the signal. With a lock time no touch does anything and none is counted until it has passed; it counts from the first flash. When it is over it is over for good, also when the clock wraps. The signal never ends by itself, and a restart of the device ends it without starting it again.
+
+## The lamp on the page
+
+The page plays the message once with lens and row together, rests, and plays again. The times are those of the App's first film:
+
+| Step | Time |
+|---|---|
+| at rest | 1000 ms |
+| the row goes dim, the star goes out | 320 ms |
+| each element: up in 80 ms, down in the last 80 ms | dot 320 ms, dash 960 ms, 320 ms between two |
+| back to rest | 320 ms |
+| at rest | 1600 ms |
+
+It plays in the power profile Normal only, and not while a panel or the keyboard is open, a finger moves the page, or the page cannot be seen. 80 % brightness is the film; below it the light sinks to a small golden glow, above it the glass fills up. While the ruler is moved the lamp stands on at the set strength, in every profile, and the row of both sections with it. The lamp is a picture: the backlight does not change before the signal.
+
+## Movements
+
+Everything that changes on the page moves. The sections lie side by side on one strip (760 ms, or 640 ms after a finger); the panels come up from the Dock's line (760 ms) and go down again (680 ms) while the page behind goes dark; choices have a knob that slides (420 ms). When the whole screen moves, its labels are not drawn again in each frame: the parts are taken as pictures once, and `sos_stage.c` puts each frame together from them. With the host's pixel engine (`sos_tools_t`) a frame is a few jobs, and so is the blend of the lens; without one (on a PC) the same is done row by row. The engine enlarges in steps of 1/16, so the first and the last bit of the lens' growth, where it is slow, is done by the processor. It mixes the rows with the ESP32-P4's vector unit (`phone/sos_pie.S`, the same sums as `sos_px_grow` and `sos_px_mix2c` in C, bit for bit) into strips of fast internal RAM, and the engine takes each strip to the screen while the next one is drawn. That RAM, 46 KB, is there for the length of a movement only; without it the same is done more slowly. The PC scenario runs every movement both ways and compares the pictures.
 
 ## On the SimpleGo Phone
 
@@ -64,7 +94,7 @@ The Phone's App host opens the App's page (480 x 708 above its Dock) and hands i
 | `sos_host_t` | On the Phone |
 |---|---|
 | keep screen awake | the automatic lock waits and falls due when the signal ends |
-| set backlight | the level of the signal; the screen becomes a lamp: white, only GO and the Dock's handles over it |
+| set backlight | the level of the signal; the screen becomes a lamp: white and nothing on it (`lamp`, SDK 3), every touch of it comes to the App |
 | pause Wi-Fi | the Wi-Fi off until the signal ends |
 | pause Bluetooth | nothing to pause: the Phone's firmware does not use Bluetooth |
 | suspend background apps | the living background holds, running App services hear that the screen is held |
@@ -72,9 +102,11 @@ The Phone's App host opens the App's page (480 x 708 above its Dock) and hands i
 
 **The light is the backlight.** A frame on the panel is shown at its next refresh, up to 16.6 ms late, and a full white frame every 200 ms would be drawn each time. The Phone draws the white screen once and switches the backlight at the times the player scheduled (`sos_player_next_edge`, an `esp_timer`): exact and without tearing.
 
-GO's hold belongs to the App while its page is open (`SG_APP_PAGE_GO_HOLD`); a second tap on GO still locks. A lock closes the page at once: the signal stops, the backlight goes off before the lock is drawn, and what was typed is overwritten.
+The adapter needs version 3 of the App SDK; an older Phone's build ends with that message. The host also moves its Dock out of the way (`dock_shift`), draws a frame at each refresh while something moves (`every_frame`), lends its pixel engine (`pixels`) and decodes the lens pictures (`picture`): the Phone has a hardened JPEG decoder already, a second one would only take room. The PC build uses the one inside LVGL.
 
-The App keeps the brightness, the power profile, the tab and the custom text, sealed with the profile; Remove deletes them.
+GO's hold belongs to the App while its page is open (`SG_APP_PAGE_GO_HOLD`); a second tap on GO still locks. During a signal there is no GO. A lock closes the page at once: the signal stops, the backlight goes off before the lock is drawn, and what was typed is overwritten.
+
+The App keeps the brightness, the power profile, the section, how the signal ends and the custom text, sealed with the profile; Remove deletes them. A record it cannot read stays where it is until the user changes something.
 
 ## Trust boundaries
 

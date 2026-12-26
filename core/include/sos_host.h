@@ -19,7 +19,7 @@
  *     screen timeout and automatic lock). It is idempotent: with nothing
  *     held it does nothing and returns SOS_HOST_OK.
  *  3. The host owns the restore. The App asks for it on every stop path
- *     (tap on GO, App closed, lock, error). If the App ends without asking
+ *     (the taps, App closed, lock, error). If the App ends without asking
  *     (closed by the host, crashed, killed), the host restores by itself.
  *  4. keep_screen_awake() also holds back the host's automatic lock while
  *     the signal runs. A lock the user asks for is still a lock and ends

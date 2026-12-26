@@ -31,7 +31,7 @@ See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 - The flash rate limit is a safety rule (photosensitivity). A change that lets the unit fall below 200 ms, or lets more than 3 flashes happen in one second, will not be accepted.
 - A character without a Morse code is refused at input with a visible hint. It is never dropped silently.
 - Expected test values come from the ITU-R M.1677-1 Recommendation (`tests/vectors/`), not from our own code. Timelines in tests are written by hand.
-- Every stop path (tap on GO, App closed, lock, error) must ask the host to restore. Add a test for a new path.
+- Every stop path (the taps, App closed, lock, error) must ask the host to restore. Add a test for a new path.
 - New source files carry an `SPDX-License-Identifier: AGPL-3.0-only` line.
 - Third-party code must have a licence compatible with AGPL-3.0 and be listed in [docs/LEGAL.md](docs/LEGAL.md).
 - Generated files (`ui/fonts/`, `ui/images/`) are never edited by hand: change the script in `tools/` and run it again.

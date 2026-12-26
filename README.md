@@ -17,16 +17,17 @@
 
 ## What it is
 
-SOS Light turns the screen into a signal light. Hold GO to start, tap GO to stop.
+SOS Light turns the screen into a signal light. Hold GO for a second: the lens fills with light, the page parts, and from then on there is nothing on the screen but white or black. A double tap anywhere ends it.
 
 | Part | What it does |
 |---|---|
-| SOS | the distress prosign `...---...` as full-screen flashes, repeated until you stop |
+| SOS | the distress prosign `...---...` as full-screen flashes, repeated until you end it. The page plays the message with a glass lens before you send anything |
 | Custom Morse | your own text (up to 64 characters), with the live Morse pattern; ä, ö, ü and ß (also upper case) are sent as AE, OE, UE, SS, with a note under the field; any other character without a Morse code is refused with a hint that names it, never dropped |
-| Brightness | 10 % to 100 %, default 80 %; used as the backlight level for the flashes, the previous level is restored afterwards |
+| Brightness | 10 % to 100 %, default 80 %; used as the backlight level for the flashes, the previous level is restored afterwards. While you move the ruler, the lens and the Morse row show the strength |
 | Power profile | Normal (nothing paused), Saver (background apps suspended), Reserve (Wi-Fi, Bluetooth and background apps paused: fully offline while you signal) |
+| How the signal ends | a double tap (default) or a triple tap, and if you like no touch at all for the first 1, 5, 15 or 1 to 120 minutes |
 
-The App never switches a radio or the backlight itself. It asks the host through [core/include/sos_host.h](core/include/sos_host.h), and asks for everything to be restored on every way the signal can end: a tap on GO, the App closed, a lock, an error. If the App ends without asking, the host restores by itself.
+The App never switches a radio or the backlight itself. It asks the host through [core/include/sos_host.h](core/include/sos_host.h), and asks for everything to be restored on every way the signal can end: the taps, the App closed, a lock, an error. If the App ends without asking, the host restores by itself.
 
 ## Safety
 
@@ -35,7 +36,7 @@ The App never switches a radio or the backlight itself. It asks the host through
 
 ## Screens
 
-English and German screenshots of every screen are in [docs/screens/](docs/screens/): both tabs, the refused-character hint, the note for ä ö ü ß, the profile choice, one flash on and one flash off. The Dock in them is a mock of the host's Dock, built to the Dock reference and measured against it ([docs/dock/](docs/dock/)).
+English and German screenshots of every screen are in [docs/screens/](docs/screens/): both sections, the refused-character hint, the note for ä ö ü ß, the two panels, the way to the signal and back, one flash on and one flash off. The Dock in them is a mock of the host's Dock, built to the Dock reference and measured against it ([docs/dock/](docs/dock/)).
 
 ## Getting started
 
@@ -63,8 +64,9 @@ ctest --test-dir build --output-on-failure
 
 | Part | Licence |
 |---|---|
-| Our code (`core`, `ui`, `ports`, `tests`, `tools`) and the generated images | GNU AGPL-3.0 ([LICENSE](LICENSE)) |
+| Our code (`core`, `ui`, `ports`, `tests`, `tools`), the pictures of the lens and the generated images | GNU AGPL-3.0 ([LICENSE](LICENSE)) |
 | Inter typeface (`ui/fonts`, glyph data) | SIL Open Font License 1.1 (`ui/fonts/OFL-Inter.txt`) |
+| Google Sans Flex, the digits of one number (`assets/fonts`, `ui/fonts`) | SIL Open Font License 1.1 (`ui/fonts/OFL-GoogleSansFlex.txt`) |
 | LVGL (fetched at build time) | MIT |
 
 See [docs/LEGAL.md](docs/LEGAL.md).
