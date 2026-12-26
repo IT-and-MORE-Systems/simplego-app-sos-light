@@ -3,7 +3,7 @@
 # Copyright (c) 2026 IT and More Systems (SimpleGo)
 """Convert the PNG assets into LVGL 9 image descriptors (C arrays).
 
-  assets/lens.png        -> ui/images/sos_img_lens.c   RGB565A8 (dithered)
+  assets/lens.png        -> ui/images/sos_img_lens.c   I8, 256 colours
   assets/icons/<n>.png   -> ui/images/sos_img_<n>.c    A8 (tinted at run time)
   assets/dock/sky.png    -> ui/images/sos_img_dock_sky.c    RGB888
   assets/dock/<n>.png    -> ui/images/sos_img_dock_<n>.c    ARGB8888 (the mock Dock)
@@ -48,21 +48,26 @@ const lv_image_dsc_t %s = {
 """ % (name, cf, w, h, stride, name, name)
 
 
-def rgb565a8(path):
-    im = np.asarray(Image.open(path).convert("RGBA")).astype(np.float64)
-    h, w, _ = im.shape
-    rng = np.random.default_rng(1)
-    rgb = im[..., :3]
-    a = im[..., 3]
-    # the colour is stored straight; dither before the 565 quantiser to avoid
-    # banding in the dark gradients
-    scale = np.array([31.0, 63.0, 31.0])
-    q = rgb / 255.0 * scale + rng.uniform(-0.5, 0.5, rgb.shape)
-    q = np.clip(np.round(q), 0, scale).astype(np.uint16)
-    v = (q[..., 0] << 11) | (q[..., 1] << 5) | q[..., 2]
-    color = v.astype("<u2").tobytes()
-    alpha = a.astype(np.uint8).tobytes()
-    return w, h, color + alpha
+def i8(path, back=(0x0A, 0x0A, 0x0B)):
+    """256 colours, chosen for this picture and dithered, on the page's
+    background (SOS_C_BACKGROUND): a third of the size of RGB565 with alpha.
+    Nothing lies under the lens, so it needs no alpha of its own. The few
+    bright pixels are counted again for the palette, else the small point of
+    light in the centre comes out grainy."""
+    im = Image.open(path).convert("RGBA")
+    w, h = im.size
+    flat = Image.alpha_composite(Image.new("RGBA", im.size, back + (255,)), im).convert("RGB")
+    px = np.asarray(flat)
+    bright = np.resize(px[px.max(axis=2) > 90], (200, w, 3))
+    pal = Image.fromarray(np.vstack([px, bright])).quantize(255, method=Image.Quantize.MEDIANCUT, kmeans=4)
+    idx = np.asarray(flat.quantize(palette=pal, dither=Image.Dither.FLOYDSTEINBERG)).copy()
+    colors = np.array(pal.getpalette()[:255 * 3] + [0] * 765, np.uint8)[:765].reshape(-1, 3)
+    idx[np.asarray(im)[..., 3] == 0] = 255          # outside the light: exactly the background
+    table = np.zeros((256, 4), np.uint8)
+    table[:255, 0], table[:255, 1], table[:255, 2] = colors[:, 2], colors[:, 1], colors[:, 0]
+    table[255, :3] = back[::-1]
+    table[:, 3] = 255
+    return w, h, table.tobytes() + idx.astype(np.uint8).tobytes()
 
 
 def bgr888(path):
@@ -91,11 +96,11 @@ def main():
     os.makedirs(out, exist_ok=True)
     names = []
 
-    w, h, data = rgb565a8(os.path.join(root, "assets", "lens.png"))
+    w, h, data = i8(os.path.join(root, "assets", "lens.png"))
     with open(os.path.join(out, "sos_img_lens.c"), "w", newline="\n") as f:
         f.write(HEADER.format(src="assets/lens.png"))
         f.write(c_array("sos_img_lens", data))
-        f.write(dsc("sos_img_lens", "LV_COLOR_FORMAT_RGB565A8", w, h, w * 2))
+        f.write(dsc("sos_img_lens", "LV_COLOR_FORMAT_I8", w, h, w))
     names.append(("sos_img_lens", w, h))
 
     icons = os.path.join(root, "assets", "icons")
