@@ -16,4 +16,5 @@ void test_translit(void);
 void test_end(void);
 void test_film(void);
 void test_saved(void);
+void test_light(void);
 #endif

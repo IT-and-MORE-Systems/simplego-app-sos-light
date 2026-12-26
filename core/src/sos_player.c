@@ -54,7 +54,7 @@ sos_start_result_t sos_player_start(sos_player_t *p, const sos_seq_t *seq,
                                     sos_profile_t profile, uint8_t brightness)
 {
     if (p->state != SOS_ST_IDLE) return SOS_START_BUSY;
-    if (!seq || seq->n == 0) return SOS_START_EMPTY;
+    if (!seq || (seq->n == 0 && !seq->steady)) return SOS_START_EMPTY;
 
     const sos_host_t *h = &p->cfg.host;
     p->power_degraded = false;
@@ -84,8 +84,11 @@ sos_start_result_t sos_player_start(sos_player_t *p, const sos_seq_t *seq,
     p->state = SOS_ST_SIGNALLING;
     uint32_t t = now(p);
     p->level = false;
-    p->lead = p->cfg.lead_ms != 0;
-    if (p->lead) {
+    p->lead = p->cfg.lead_ms != 0 && !p->seq.steady;
+    if (p->seq.steady) {
+        p->edge_ms = t;                             /* nobody reads it */
+        set_level(p, true, t);
+    } else if (p->lead) {
         p->edge_ms = t + p->cfg.lead_ms;            /* poll goes on from there */
     } else {
         p->edge_ms = t + SOS_SEG_UNITS(p->seq.seg[0]) * p->cfg.unit_ms;
@@ -127,7 +130,7 @@ void sos_player_poll(sos_player_t *p)
 {
     uint32_t t = now(p);
     if (p->state == SOS_ST_SIGNALLING) {
-        while (reached(t, p->edge_ms)) {
+        while (!p->seq.steady && reached(t, p->edge_ms)) {
             uint32_t at = p->edge_ms;
             if (p->lead) {
                 p->lead = false;                    /* the first segment begins */
@@ -160,7 +163,7 @@ void sos_player_poll(sos_player_t *p)
 
 bool sos_player_next_edge(const sos_player_t *p, uint32_t *t_ms, bool *on)
 {
-    if (p->state != SOS_ST_SIGNALLING) return false;
+    if (p->state != SOS_ST_SIGNALLING || p->seq.steady) return false;
     *t_ms = p->edge_ms;
     if (p->lead) {
         *on = true;

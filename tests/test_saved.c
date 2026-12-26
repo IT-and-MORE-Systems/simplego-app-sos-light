@@ -52,6 +52,13 @@ void test_saved(void)
     ROW_INT("  the end is the default: double tap", 2, a.end_taps);
     ROW_INT("  no lock time", 0, sos_app_lock_minutes(&a));
 
+    v1.tab = 2;                         /* version 1 had two sections */
+    fresh(&a);
+    ROW_INT("version 1 with a section it did not have: refused", SOS_SAVED_BAD, sos_saved_read(&a, &v1, sizeof v1));
+    v1.tab = SOS_TAB_CUSTOM;
+    fresh(&a);
+    (void)sos_saved_read(&a, &v1, sizeof v1);
+
     test_group("saved: version 2");
     sos_app_set_end(&a, 3, SOS_LOCK_OWN, 77);
     sos_saved_write(&a, rec);
@@ -77,7 +84,7 @@ void test_saved(void)
         { "brightness 0", 1, 0, SOS_SAVED_SIZE },
         { "brightness 101", 1, 101, SOS_SAVED_SIZE },
         { "profile 3", 2, 3, SOS_SAVED_SIZE },
-        { "section 2", 3, 2, SOS_SAVED_SIZE },
+        { "section 3", 3, 3, SOS_SAVED_SIZE },
         { "one tap", 4, 1, SOS_SAVED_SIZE },
         { "a lock time of 7 minutes", 5, 7, SOS_SAVED_SIZE },
         { "own minutes 0", 6, 0, SOS_SAVED_SIZE },

@@ -48,6 +48,7 @@ typedef struct {
     uint8_t  seg[SOS_SEQ_MAX_SEGS];
     uint16_t n;              /* number of segments; the last one is a mark */
     uint8_t  repeat_units;   /* silence between two repeats                */
+    bool     steady;         /* one light without an end: nothing above is read */
 } sos_seq_t;
 
 typedef enum {

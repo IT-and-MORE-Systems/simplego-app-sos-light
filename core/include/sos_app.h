@@ -2,9 +2,9 @@
  * Copyright (c) 2026 IT and More Systems (SimpleGo)
  *
  * The App controller: everything the screen needs, without any drawing.
- * Tabs, the custom text and its input filter, brightness, power profile,
- * how the signal ends, GO (a hold starts), the taps that end the signal and
- * the other stop paths.
+ * Sections, the custom text and its input filter, brightness, power profile,
+ * how the signal ends, GO (a hold starts), the flashlight, the taps that end
+ * the light and the other stop paths.
  */
 #ifndef SOS_APP_H
 #define SOS_APP_H
@@ -17,13 +17,14 @@ extern "C" {
 #endif
 
 #define SOS_HOLD_MS     1000u   /* hold GO this long to start the signal */
+#define SOS_OPEN_MS     220u    /* the flashlight from another section: the page slides over first */
 #define SOS_PART_MS     560u    /* then the page parts */
-#define SOS_DARK_MS     400u    /* then it is dark, then the first flash */
+#define SOS_DARK_MS     400u    /* then it is dark, then the first flash; not before the flashlight */
 #define SOS_RETURN_MS   760u    /* after the signal the page comes back */
 
-/* The end of the signal: two or three taps anywhere on the screen, each at
- * most SOS_TAP_GAP_MS after the one before. For a chosen time from the first
- * flash on no touch does anything. */
+/* The end of the signal and of the flashlight: two or three taps anywhere on
+ * the screen, each at most SOS_TAP_GAP_MS after the one before. For a chosen
+ * time from the first light on no touch does anything. */
 #define SOS_TAP_GAP_MS      450u
 #define SOS_TAPS_DEFAULT    2
 #define SOS_LOCK_OFF        0       /* end_lock in minutes: 0, 1, 5, 15, or ... */
@@ -35,12 +36,15 @@ extern "C" {
 /* where the page is on its way to the signal and back */
 typedef enum {
     SOS_PH_PAGE = 0,
+    SOS_PH_OPENING,         /* SOS_OPEN_MS: a tap on "Flashlight", the page is on its way there */
     SOS_PH_PARTING,         /* SOS_PART_MS: the page parts */
-    SOS_PH_SIGNAL,          /* the lamp: dark for SOS_DARK_MS, then the signal */
+    SOS_PH_SIGNAL,          /* the lamp: dark for SOS_DARK_MS, then the signal; or the flashlight, at once */
     SOS_PH_RETURN           /* SOS_RETURN_MS: the page comes back */
 } sos_phase_t;
 
-typedef enum { SOS_TAB_SOS = 0, SOS_TAB_CUSTOM } sos_tab_t;
+/* The sections. The numbers are kept in the App's record (sos_saved.h) and
+ * never change; the order on the page is the UI's. */
+typedef enum { SOS_TAB_SOS = 0, SOS_TAB_CUSTOM = 1, SOS_TAB_LIGHT = 2 } sos_tab_t;
 
 typedef enum {
     SOS_FILTER_ACCEPT = 0,
@@ -62,6 +66,7 @@ typedef struct {
     char           refused_ch[5];     /* the refused character (UTF-8), for the hint */
     sos_seq_t      seq_sos;
     sos_seq_t      seq_custom;
+    sos_seq_t      seq_light;         /* the flashlight: steady */
     bool           custom_valid;      /* seq_custom holds a sendable text    */
 
     /* how the signal ends */
@@ -71,7 +76,9 @@ typedef struct {
 
     sos_phase_t    phase;
     uint32_t       phase_ms;          /* when it began */
-    bool           flashed;           /* the first flash was there ... */
+    uint32_t       open_ms;           /* how long SOS_PH_OPENING takes */
+    bool           by_go;             /* GO started this one, not a tap on the flashlight */
+    bool           flashed;           /* the first light was there ... */
     uint32_t       first_ms;          /* ... at this time */
     bool           lock_over;         /* the lock time has run out */
     uint8_t        taps;              /* taps counted so far, and the last one's time */
@@ -122,7 +129,7 @@ sos_filter_t sos_app_filter_insert(sos_app_t *a, const char *ins, size_t chars_n
 /* The field's whole text after an edit. Returns the check status. */
 sos_text_status_t sos_app_set_text(sos_app_t *a, const char *text);
 
-/* The sequence that GO would send now (SOS tab or custom tab), or NULL. */
+/* What GO would send now in this section, or NULL. */
 const sos_seq_t *sos_app_current_seq(const sos_app_t *a);
 
 /* GO: a hold starts the signal; during it GO does nothing */
@@ -130,7 +137,12 @@ void sos_app_go_down(sos_app_t *a);
 void sos_app_go_up(sos_app_t *a);
 unsigned sos_app_go_progress(const sos_app_t *a);   /* 0..1000 while holding */
 
-/* a touch anywhere on the screen while it signals, at t_ms of the clock */
+/* A tap on "Flashlight" or on its lamp: that section, and its light. The page
+ * parts after wait_ms (it is still on its way there), 0: at once. False: not
+ * now, the page takes no input. */
+bool sos_app_light(sos_app_t *a, uint32_t wait_ms);
+
+/* a touch anywhere on the screen while it shines, at t_ms of the clock */
 void sos_app_touch(sos_app_t *a, uint32_t t_ms);
 
 /* the stop paths other than the taps */

@@ -42,6 +42,7 @@ void sos_app_init(sos_app_t *a, const sos_app_cfg_t *cfg)
     a->on_change = cfg->on_change;
     a->ui_ctx = cfg->ui_ctx;
     sos_seq_build_sos(&a->seq_sos);
+    a->seq_light.steady = true;
 
     sos_player_cfg_t pc = {
         .clock = cfg->clock,
@@ -56,7 +57,7 @@ void sos_app_init(sos_app_t *a, const sos_app_cfg_t *cfg)
 
 void sos_app_set_tab(sos_app_t *a, sos_tab_t tab)
 {
-    if (sos_app_busy(a) || a->tab == tab) return;
+    if (sos_app_busy(a) || a->tab == tab || (unsigned)tab > SOS_TAB_LIGHT) return;
     a->tab = tab;
     changed(a);
 }
@@ -153,6 +154,7 @@ sos_text_status_t sos_app_set_text(sos_app_t *a, const char *text)
 const sos_seq_t *sos_app_current_seq(const sos_app_t *a)
 {
     if (a->tab == SOS_TAB_SOS) return &a->seq_sos;
+    if (a->tab == SOS_TAB_LIGHT) return &a->seq_light;
     return a->custom_valid ? &a->seq_custom : NULL;
 }
 
@@ -206,8 +208,22 @@ static void begin(sos_app_t *a)
         changed(a);
         return;
     }
+    a->by_go = true;
     enter(a, SOS_PH_PARTING);
     changed(a);
+}
+
+bool sos_app_light(sos_app_t *a, uint32_t wait_ms)
+{
+    if (sos_app_busy(a)) return false;
+    a->tab = SOS_TAB_LIGHT;
+    a->start_refused_empty = false;
+    a->go_fired = a->go_down;           /* a press of GO that is under way does nothing more */
+    a->by_go = false;
+    a->open_ms = wait_ms;
+    enter(a, wait_ms ? SOS_PH_OPENING : SOS_PH_PARTING);
+    changed(a);
+    return true;
 }
 
 /* the page has parted: the lamp */
@@ -261,6 +277,11 @@ void sos_app_poll(sos_app_t *a)
     if (a->go_down && !a->go_fired && !sos_app_busy(a) && t - a->go_down_ms >= SOS_HOLD_MS) {
         a->go_fired = true;
         begin(a);
+    }
+    if (a->phase == SOS_PH_OPENING && t - a->phase_ms >= a->open_ms) {
+        uint32_t due = a->phase_ms + a->open_ms;
+        enter(a, SOS_PH_PARTING);
+        a->phase_ms = due;              /* a late step does not make the way longer */
     }
     if (a->phase == SOS_PH_PARTING && t - a->phase_ms >= SOS_PART_MS) start(a);
     sos_state_t before = sos_player_state(&a->player);

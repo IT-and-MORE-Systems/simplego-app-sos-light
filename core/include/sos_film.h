@@ -104,6 +104,9 @@ void sos_lamp_restart(sos_lamp_t *l);                           /* at rest, the 
  * GO's come first, the film starts again after them. */
 void sos_lamp_step(sos_lamp_t *l, uint32_t now, const sos_marks_t *m, bool run, unsigned go,
                    uint8_t brightness, sos_lamp_view_t *out);
+/* The flashlight's lamp: it stands on at the set strength, its line is one
+ * lit element. */
+void sos_lamp_steady(uint8_t brightness, sos_lamp_view_t *out);
 bool sos_lamp_same(const sos_lamp_view_t *a, const sos_lamp_view_t *b);
 
 /* a + (b - a) * t / SOS_ONE for each channel */

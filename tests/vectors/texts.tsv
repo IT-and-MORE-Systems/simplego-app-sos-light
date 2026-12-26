@@ -3,6 +3,7 @@ title	SOS Light	SOS Light
 ready	Ready to signal	Bereit zum Signal
 no_internet	No internet needed	Kein Internet nötig
 tab_sos	SOS	SOS
+tab_light	Flashlight	Taschenlampe
 tab_custom	Custom Morse	Eigener Morsetext
 brightness	Brightness	Helligkeit
 power_profile	Power profile	Energieprofil
@@ -14,6 +15,7 @@ profile_reserve	Reserve	Reserve
 profile_reserve_line	Pauses radios and background apps	Pausiert Funk und Hintergrund-Apps
 reserve_offline_note	No messages arrive while you signal.	Während des Signals kommen keine Nachrichten an.
 hold_go	Hold GO to signal	GO halten zum Signalisieren
+hold_light	Hold GO for light	GO halten für Licht
 light_only	Light only. No emergency call.	Nur Licht. Kein Notruf.
 refused_char	"%s" has no Morse code	„%s“ hat keinen Morsecode
 custom_placeholder	Type your message	Nachricht eingeben

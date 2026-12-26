@@ -4,7 +4,8 @@
  * Signal player: a state machine (idle, signalling, stopping) driven by an
  * injected clock. It emits "light on / light off" edges with timestamps,
  * repeats until stopped, and asks the host for the power profile on start
- * and for the restore on every stop path.
+ * and for the restore on every stop path. A steady light goes the same way:
+ * on at the start, no edge until it is stopped.
  */
 #ifndef SOS_PLAYER_H
 #define SOS_PLAYER_H
@@ -58,7 +59,8 @@ typedef struct {
     sos_output_fn out;
     void         *out_ctx;
     uint32_t      unit_ms;       /* clamped to SOS_UNIT_MS_MIN or more */
-    uint32_t      lead_ms;       /* dark from the start to the first light  */
+    uint32_t      lead_ms;       /* dark from the start to the first light; a
+                                    steady one is on at once                */
 } sos_player_cfg_t;
 
 typedef struct {
@@ -90,7 +92,7 @@ bool sos_player_stop(sos_player_t *p, sos_stop_reason_t why);
 void sos_player_poll(sos_player_t *p);
 
 /* The next change of the light, as scheduled: its time and the level then.
- * False unless signalling. A host with a precise switch arms it with this;
+ * False unless signalling, and for a steady light: it has none. A host with a precise switch arms it with this;
  * sos_player_poll still follows the sequence. */
 bool sos_player_next_edge(const sos_player_t *p, uint32_t *t_ms, bool *on);
 

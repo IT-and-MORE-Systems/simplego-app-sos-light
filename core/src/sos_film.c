@@ -142,6 +142,20 @@ static unsigned clamp_one(unsigned v)
     return v > SOS_ONE ? SOS_ONE : v;
 }
 
+/* the glass: z 0..2 how much light, star 0..SOS_ONE the small one at rest */
+static void glass(unsigned z, unsigned star, unsigned low, sos_glass_t *out)
+{
+    unsigned z2 = 2u * z;
+    star = star * (82u * SOS_ONE + 18u * low) / (100u * SOS_ONE);
+    out->rest = (uint16_t)((star + 2u) / 4u);
+    out->mid = (uint16_t)((clamp_one(z2) + 2u) / 4u);
+    out->lit = (uint16_t)((clamp_one(z2 > SOS_ONE ? z2 - SOS_ONE : 0) + 2u) / 4u);
+    out->max = (uint16_t)((clamp_one(z > SOS_ONE ? z - SOS_ONE : 0) + 2u) / 4u);
+}
+
+/* the soft light of a lit element, 0..SOS_ONE */
+static unsigned glow_of(unsigned low) { return (30u * SOS_ONE + 70u * low) / 100u; }
+
 void sos_lamp_step(sos_lamp_t *l, uint32_t now, const sos_marks_t *m, bool run, unsigned go,
                    uint8_t brightness, sos_lamp_view_t *out)
 {
@@ -191,21 +205,26 @@ void sos_lamp_step(sos_lamp_t *l, uint32_t now, const sos_marks_t *m, bool run, 
     unsigned z = (charge > lit ? charge : lit) * power / SOS_ONE;       /* 0..2 */
     unsigned star = clamp_one(lit * 6u / 5u);
     if (star < rest) star = rest;
-    star = star * (82u * SOS_ONE + 18u * low) / (100u * SOS_ONE);
-    unsigned z2 = 2u * z;
-    out->glass.rest = (uint16_t)((star + 2u) / 4u);
-    out->glass.mid = (uint16_t)((clamp_one(z2) + 2u) / 4u);
-    out->glass.lit = (uint16_t)((clamp_one(z2 > SOS_ONE ? z2 - SOS_ONE : 0) + 2u) / 4u);
-    out->glass.max = (uint16_t)((clamp_one(z > SOS_ONE ? z - SOS_ONE : 0) + 2u) / 4u);
+    glass(z, star, low, &out->glass);
 
     uint32_t ground = sos_mix(SOS_ROW_DIM, SOS_ROW_REST, rest);
     uint32_t lit_colour = sos_mix(SOS_ROW_LIT_LOW, SOS_ROW_LIT, low);
-    unsigned glow = (30u * SOS_ONE + 70u * low) / 100u;                 /* of a lit element */
+    unsigned glow = glow_of(low);
     out->row = sos_mix(ground, lit_colour, live);
     out->row_glow = (uint16_t)(live * glow / SOS_ONE / 4u);
     out->lit = level > live ? l->lit : -1;
     out->lit_colour = out->lit >= 0 ? sos_mix(ground, lit_colour, level) : 0;
     out->lit_glow = out->lit >= 0 ? (uint16_t)(level * glow / SOS_ONE / 4u) : 0;
+}
+
+void sos_lamp_steady(uint8_t brightness, sos_lamp_view_t *out)
+{
+    unsigned low = sos_strength_low(brightness);
+    memset(out, 0, sizeof(*out));
+    glass(sos_strength_power(brightness), SOS_ONE, low, &out->glass);
+    out->row = sos_mix(SOS_ROW_LIT_LOW, SOS_ROW_LIT, low);
+    out->row_glow = (uint16_t)(glow_of(low) / 4u);
+    out->lit = -1;
 }
 
 bool sos_lamp_same(const sos_lamp_view_t *a, const sos_lamp_view_t *b)

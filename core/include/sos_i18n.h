@@ -19,6 +19,7 @@ typedef enum {
     SOS_T_READY,
     SOS_T_NO_INTERNET,
     SOS_T_TAB_SOS,
+    SOS_T_TAB_LIGHT,
     SOS_T_TAB_CUSTOM,
     SOS_T_BRIGHTNESS,
     SOS_T_POWER_PROFILE,
@@ -30,6 +31,7 @@ typedef enum {
     SOS_T_PROFILE_RESERVE_LINE,
     SOS_T_RESERVE_OFFLINE_NOTE,
     SOS_T_HOLD_GO,          /* "Hold GO to signal": GO is set in gold by the UI */
+    SOS_T_HOLD_LIGHT,       /* the same line in the section Flashlight */
     SOS_T_LIGHT_ONLY,
     SOS_T_REFUSED_CHAR,     /* template: names the character, one %s */
     /* additions that the briefing table does not have (reported) */

@@ -29,6 +29,7 @@ int main(int argc, char **argv)
     test_end();
     test_film();
     test_saved();
+    test_light();
     if (g_table) fclose(g_table);
     printf("%d checks, %d failed\n", g_checks, g_fails);
     return g_fails ? 1 : 0;
