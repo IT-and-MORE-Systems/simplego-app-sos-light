@@ -272,6 +272,12 @@ void sos_pic_free(sos_pic_t *p)
     p->buf = NULL;
 }
 
+void sos_pic_wipe(sos_pic_t *p)
+{
+    if (p->buf) memset(p->buf->data, 0, (size_t)p->buf->header.h * p->buf->header.stride);
+    sos_pic_free(p);
+}
+
 /* ---- the engine ------------------------------------------------------------------ */
 
 void sos_tools_set(const sos_tools_t *tools) { s_tools = tools ? *tools : (sos_tools_t){ 0 }; }

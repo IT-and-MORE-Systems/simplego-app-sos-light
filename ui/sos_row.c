@@ -51,8 +51,13 @@ static row_t *of(const lv_obj_t *o) { return lv_obj_get_user_data((lv_obj_t *)o)
 static void delete_cb(lv_event_t *e)
 {
     row_t *r = of(lv_event_get_target_obj(e));
+    const size_t n = (size_t)(r->pic.w * r->pic.h);
     lv_image_cache_drop(r->pic.buf);
-    sos_pic_free(&r->pic);
+    /* it may be what the user wrote: overwritten where it stands */
+    sos_pic_wipe(&r->pic);
+    if (r->core) memset(r->core, 0, n);
+    if (r->glow) memset(r->glow, 0, n);
+    memset(r->m, 0, sizeof(r->m));
     lv_free(r->core);
     lv_free(r->glow);
     lv_free(r->one[0].a);
@@ -299,6 +304,8 @@ void sos_row_set_text(lv_obj_t *o, const sos_seq_t *q)
         for (int i = 0; i < l->rows; i++)
             if (rnd(l->w[i]) > r->widest) r->widest = rnd(l->w[i]);
     }
+    if (l) memset(l, 0, sizeof(*l));
+    if (e) memset(e, 0, SOS_MARKS_MAX * sizeof(*e));
     lv_free(l);
     lv_free(e);
     masks(r);

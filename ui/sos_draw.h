@@ -76,6 +76,8 @@ sos_pic_t sos_pic_of(lv_obj_t *obj);
 sos_pic_t sos_pic_target(int32_t w, int32_t h);
 void sos_pic_fill(const sos_pic_t *p, uint32_t rgb);
 void sos_pic_free(sos_pic_t *p);
+/* the same for one that shows what the user wrote: it is overwritten first */
+void sos_pic_wipe(sos_pic_t *p);
 static inline uint8_t *sos_pic_row(const sos_pic_t *p, int32_t y)
 {
     return p->buf->data + (uint32_t)y * p->buf->header.stride;

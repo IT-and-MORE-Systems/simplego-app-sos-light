@@ -546,18 +546,21 @@ void sos_stage_create(lv_obj_t *parent, const sos_stage_src_t *src)
     lv_display_add_event_cb(lv_obj_get_display(parent), frame_cb, LV_EVENT_REFR_READY, NULL);
 }
 
-static void pic_drop(sos_pic_t *p, uint16_t (**span)[2])
+/* wipe: it shows what the user wrote, and is overwritten where it stands */
+static void pic_drop(sos_pic_t *p, uint16_t (**span)[2], bool wipe)
 {
-    sos_pic_free(p);
+    if (wipe && *span) memset(*span, 0, (size_t)p->h * sizeof(**span));
+    if (wipe) sos_pic_wipe(p);
+    else sos_pic_free(p);
     lv_free(*span);
     *span = NULL;
 }
 
 void sos_stage_drop(void)
 {
-    pic_drop(&S.head, &S.head_x);
-    pic_drop(&S.low, &S.low_x);
-    pic_drop(&S.mid, &S.mid_x);
+    pic_drop(&S.head, &S.head_x, false);
+    pic_drop(&S.low, &S.low_x, false);
+    pic_drop(&S.mid, &S.mid_x, true);
     sos_pic_free(&S.work);
     sos_pic_free(&S.card);
     sos_fast_free(S.strip_px);
