@@ -12,7 +12,7 @@
 #include "sos_images.h"
 #include "sos_theme.h"
 
-#define DOCK_Y          SOS_AREA_H          /* the Dock's top edge on the screen   */
+#define DOCK_Y          0                   /* in s_dock                           */
 #define CENTRE          46                  /* the Dock's centre line              */
 #define GO_D            66
 #define GO_HOME_X       ((SOS_SCREEN_W - GO_D) / 2)
@@ -25,6 +25,7 @@
 #define PRESS_SCALE     235                 /* 256 * 0.92, the Phone's press look  */
 
 static lv_obj_t *s_go_img;
+static lv_obj_t *s_dock;                    /* everything of it, at the Dock's place */
 static sos_dock_cbs_t s_cbs;
 
 static lv_obj_t *picture(lv_obj_t *parent, const lv_image_dsc_t *src, int x, int y)
@@ -32,15 +33,22 @@ static lv_obj_t *picture(lv_obj_t *parent, const lv_image_dsc_t *src, int x, int
     lv_obj_t *im = lv_image_create(parent);
     lv_image_set_src(im, src);
     lv_obj_set_pos(im, x, y);
-    lv_obj_remove_flag(im, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(im, false);
     return im;
 }
 
 lv_obj_t *sos_dock_mock_bg(lv_obj_t *parent)
 {
+    s_dock = lv_obj_create(parent);
+    lv_obj_remove_style_all(s_dock);
+    lv_obj_set_pos(s_dock, 0, SOS_AREA_H);
+    lv_obj_set_size(s_dock, SOS_SCREEN_W, SOS_DOCK_H);
+    lv_obj_set_scrollable(s_dock, false);
+    lv_obj_set_clickable(s_dock, false);
+    lv_obj_set_overflow_visible(s_dock, true);
     /* 480 x 92: ground, the seeded stars and the 1 u hairline on top */
-    lv_obj_t *bg = picture(parent, &sos_img_dock_sky, 0, DOCK_Y);
-    lv_obj_add_flag(bg, LV_OBJ_FLAG_CLICKABLE);      /* touches on the Dock stay there */
+    lv_obj_t *bg = picture(s_dock, &sos_img_dock_sky, 0, DOCK_Y);
+    lv_obj_set_clickable(bg, true);      /* touches on the Dock stay there */
     return bg;
 }
 
@@ -58,6 +66,8 @@ static void go_event(lv_event_t *e)
 
 void sos_dock_mock_controls(lv_obj_t *parent, const sos_dock_cbs_t *cbs)
 {
+    (void)parent;                           /* on the ground, sos_dock_mock_bg() */
+    parent = s_dock;
     s_cbs = *cbs;
 
     /* the handles: a half pill flush to the screen edge, 42 u of its 68 u box
@@ -82,13 +92,18 @@ void sos_dock_mock_controls(lv_obj_t *parent, const sos_dock_cbs_t *cbs)
     lv_obj_remove_style_all(hit);
     lv_obj_set_size(hit, GO_D + 20, GO_D + 20);                  /* the Phone's extended click area */
     lv_obj_set_pos(hit, SOS_SCREEN_W / 2 - (GO_D + 20) / 2, DOCK_Y + CENTRE - (GO_D + 20) / 2);
-    lv_obj_add_flag(hit, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_remove_flag(hit, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_clickable(hit, true);
+    lv_obj_set_scrollable(hit, false);
     lv_obj_add_event_cb(hit, go_event, LV_EVENT_ALL, NULL);
 }
 
 void sos_dock_mock_go_center(int *x, int *y)
 {
     *x = SOS_SCREEN_W / 2;
-    *y = DOCK_Y + CENTRE;
+    *y = SOS_AREA_H + CENTRE;
+}
+
+void sos_dock_mock_shift(int px)
+{
+    if (s_dock) lv_obj_set_y(s_dock, SOS_AREA_H + px);
 }

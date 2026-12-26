@@ -45,7 +45,7 @@ static stats_t run(const sos_seq_t *q, uint32_t requested_unit_ms, int passes)
     unsigned pass_units = sos_seq_units(q) + q->repeat_units;
     uint32_t end = clk.t + (uint32_t)passes * pass_units * SOS_UNIT_MS;
     while ((int32_t)(clk.t - end) < 0) { clk.t += 7; sos_player_poll(&p); }
-    sos_player_stop(&p, SOS_STOP_GO_TAP);
+    sos_player_stop(&p, SOS_STOP_TAP);
 
     stats_t s = { 0xFFFFFFFFu, 0, 0.0, o.n_on };
     for (int i = 1; i < o.n_on; i++) {

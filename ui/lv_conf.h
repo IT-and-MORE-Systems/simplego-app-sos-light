@@ -8,12 +8,13 @@
 #ifndef LV_CONF_H
 #define LV_CONF_H
 
-#define LV_COLOR_FORMAT_DEFAULT LV_COLOR_FORMAT_XRGB8888
+/* the Phone's format: the App mixes pixels of it by hand */
+#define LV_COLOR_FORMAT_DEFAULT LV_COLOR_FORMAT_RGB888
 
 #define LV_USE_STDLIB_MALLOC    LV_STDLIB_BUILTIN
 #define LV_USE_STDLIB_STRING    LV_STDLIB_BUILTIN
 #define LV_USE_STDLIB_SPRINTF   LV_STDLIB_BUILTIN
-#define LV_MEM_SIZE             (8 * 1024 * 1024)
+#define LV_MEM_SIZE             (24 * 1024 * 1024)
 
 #define LV_USE_OS               LV_OS_NONE
 #define LV_USE_LOG              0
@@ -24,8 +25,13 @@
 #define LV_DRAW_SW_COMPLEX      1
 #define LV_USE_DRAW_SW          1
 
-/* PNG writing for the screenshots (the bundled lodepng) */
+/* the App takes the page as pictures for its big movements */
+#define LV_USE_SNAPSHOT         1
+
+/* PNG writing for the screenshots (the bundled lodepng), JPEG reading for the
+ * lens (the bundled TJpgDec; on the Phone the host decodes) */
 #define LV_USE_LODEPNG          1
+#define LV_USE_TJPGD            1
 
 /* the fallback font; the App uses its own Inter fonts */
 #define LV_FONT_MONTSERRAT_14   1

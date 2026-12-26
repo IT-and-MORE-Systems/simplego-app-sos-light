@@ -52,51 +52,65 @@ def finish(mask, n):
     return out
 
 
-def chevron_down():
-    n = 24
+def round_line(x, y, pts, width, closed=False):
+    """a stroke with round ends and joins"""
+    return stroke(x, y, pts, width, closed)
+
+
+def cubic(p0, p1, p2, p3, n=48):
+    t = np.linspace(0, 1, n)[:, None]
+    p0, p1, p2, p3 = map(np.array, (p0, p1, p2, p3))
+    return [tuple(p) for p in ((1 - t) ** 3 * p0 + 3 * (1 - t) ** 2 * t * p1 + 3 * (1 - t) * t ** 2 * p2 + t ** 3 * p3)]
+
+
+def scaled(n, units):
+    """a canvas of n pixels in the drawing's own units"""
     x, y = canvas(n)
-    return n, stroke(x, y, [(5, 8.5), (12, 15.5), (19, 8.5)], 2.4) | \
-        (np.hypot(x - 5, y - 8.5) <= 1.2) | (np.hypot(x - 19, y - 8.5) <= 1.2)
+    return x * units / n, y * units / n
+
+
+# The page template's own drawings (page-2.html), stroke 2, round ends.
+
+def chevron_down():
+    n = 26
+    x, y = scaled(n, 24)
+    return n, round_line(x, y, [(4.5, 9.5), (12, 16), (19.5, 9.5)], 2)
 
 
 def chevron_right():
     n = 24
-    x, y = canvas(n)
-    return n, stroke(x, y, [(8.5, 5), (15.5, 12), (8.5, 19)], 2.4) | \
-        (np.hypot(x - 8.5, y - 5) <= 1.2) | (np.hypot(x - 8.5, y - 19) <= 1.2)
+    x, y = scaled(n, 24)
+    return n, round_line(x, y, [(9.5, 6), (15.5, 12), (9.5, 18)], 2)
+
+
+def chevron_small():
+    n = 20
+    x, y = scaled(n, 24)
+    return n, round_line(x, y, [(9.5, 6), (15.5, 12), (9.5, 18)], 2)
 
 
 def check():
     n = 24
-    x, y = canvas(n)
-    return n, stroke(x, y, [(4.5, 12.5), (9.5, 17.5), (19.5, 6.5)], 2.6) | \
-        (np.hypot(x - 4.5, y - 12.5) <= 1.3) | (np.hypot(x - 19.5, y - 6.5) <= 1.3)
+    x, y = scaled(n, 24)
+    return n, round_line(x, y, [(5, 12.5), (9.5, 17), (19, 7.5)], 2)
 
 
 def sun():
-    n = 32
-    x, y = canvas(n)
-    c = 16.0
-    m = np.abs(np.hypot(x - c, y - c) - 5.6) <= 0.95
-    for k in range(8):
-        a = k * np.pi / 4
-        p0 = (c + 9.0 * np.cos(a), c + 9.0 * np.sin(a))
-        p1 = (c + 12.6 * np.cos(a), c + 12.6 * np.sin(a))
-        m |= stroke(x, y, [p0, p1], 1.9)
-        m |= np.hypot(x - p0[0], y - p0[1]) <= 0.95
-        m |= np.hypot(x - p1[0], y - p1[1]) <= 0.95
+    n = 30
+    x, y = scaled(n, 32)
+    m = np.abs(np.hypot(x - 16, y - 16) - 6) <= 1
+    for a, b in (((16, 3), (16, 6)), ((16, 26), (16, 29)), ((3, 16), (6, 16)), ((26, 16), (29, 16)),
+                 ((6.8, 6.8), (8.9, 8.9)), ((23.1, 23.1), (25.2, 25.2)),
+                 ((25.2, 6.8), (23.1, 8.9)), ((8.9, 23.1), (6.8, 25.2))):
+        m |= round_line(x, y, [a, b], 2)
     return n, m
 
 
 def leaf():
-    n = 32
-    x, y = canvas(n)
-    base, tip = (6.0, 26.0), (26.0, 6.0)
-    e1 = bezier(base, (5.0, 7.0), tip)
-    e2 = bezier(base, (25.0, 27.0), tip)
-    m = stroke(x, y, e1 + e2[::-1], 1.9, closed=True)
-    m |= stroke(x, y, [(3.5, 28.5), (16.5, 15.5)], 1.9)          # stalk and midrib
-    m |= np.hypot(x - 3.5, y - 28.5) <= 0.95
+    n = 30
+    x, y = scaled(n, 32)
+    m = round_line(x, y, cubic((8, 22), (4, 12), (14, 5), (28, 5)) + cubic((28, 5), (28, 19), (21, 28), (11, 25)), 2)
+    m |= round_line(x, y, cubic((4, 28), (9, 22), (14, 17), (20, 13)), 2)
     return n, m
 
 
@@ -127,6 +141,7 @@ def moon():
 ICONS = {
     "chevron_down": chevron_down,
     "chevron_right": chevron_right,
+    "chevron_small": chevron_small,
     "check": check,
     "sun": sun,
     "leaf": leaf,

@@ -31,11 +31,30 @@ typedef enum {
     SOS_T_RESERVE_OFFLINE_NOTE,
     SOS_T_HOLD_GO,          /* "Hold GO to signal": GO is set in gold by the UI */
     SOS_T_LIGHT_ONLY,
-    SOS_T_STOP_HINT,
     SOS_T_REFUSED_CHAR,     /* template: names the character, one %s */
     /* additions that the briefing table does not have (reported) */
     SOS_T_CUSTOM_PLACEHOLDER,
     SOS_T_TRANSLIT_NOTE,    /* template: "ä is sent as AE", two %s */
+    /* how the signal ends */
+    SOS_T_END_TITLE,
+    SOS_T_END_WITH,
+    SOS_T_END_DOUBLE,
+    SOS_T_END_TRIPLE,
+    SOS_T_END_LOCK,
+    SOS_T_END_OFF,
+    SOS_T_END_15,           /* the last of "Off 1 5 15 min": it names the unit */
+    SOS_T_END_OWN,
+    SOS_T_END_MIN,          /* the unit beside the large number */
+    SOS_T_END_LINE_DOUBLE,  /* the line on the page, no lock time */
+    SOS_T_END_LINE_TRIPLE,
+    SOS_T_END_LINE_DOUBLE_AFTER,    /* templates: the minutes, one %s */
+    SOS_T_END_LINE_TRIPLE_AFTER,
+    SOS_T_END_NOTE_DOUBLE,  /* the sentence in the panel */
+    SOS_T_END_NOTE_TRIPLE,
+    SOS_T_END_NOTE_DOUBLE_1,        /* one minute */
+    SOS_T_END_NOTE_TRIPLE_1,
+    SOS_T_END_NOTE_DOUBLE_N,        /* templates: the minutes, one %s */
+    SOS_T_END_NOTE_TRIPLE_N,
     SOS_T_COUNT
 } sos_text_id_t;
 

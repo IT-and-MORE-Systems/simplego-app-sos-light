@@ -60,7 +60,7 @@ static void stop_case(const char *name, uint32_t after_ms, bool expect_level_bef
     ROW_BOOL(nm, expect_level_before, sos_player_level(&f.p));
     int restores_before = f.host.restore_calls;
     snprintf(nm, sizeof nm, "stop %s: stop() reports a change", name);
-    ROW_BOOL(nm, true, sos_player_stop(&f.p, SOS_STOP_GO_TAP));
+    ROW_BOOL(nm, true, sos_player_stop(&f.p, SOS_STOP_TAP));
     snprintf(nm, sizeof nm, "stop %s: light off at once", name);
     ROW_BOOL(nm, false, sos_player_level(&f.p));
     snprintf(nm, sizeof nm, "stop %s: state is idle", name);
@@ -83,7 +83,7 @@ void test_player(void)
     /* idle */
     fix_init(&f, 1000, 55);
     ROW_INT("new player is idle", SOS_ST_IDLE, sos_player_state(&f.p));
-    ROW_BOOL("stop from idle changes nothing", false, sos_player_stop(&f.p, SOS_STOP_GO_TAP));
+    ROW_BOOL("stop from idle changes nothing", false, sos_player_stop(&f.p, SOS_STOP_TAP));
     ROW_INT("stop from idle: no host call", 0, f.host.n_log);
     ROW_INT("stop from idle: no edge", 0, f.rec.n);
     advance(&f, 1000);
@@ -131,7 +131,7 @@ void test_player(void)
     sos_player_stop(&f.p, SOS_STOP_ERROR);
     ROW_INT("restore failing: state is stopping", SOS_ST_STOPPING, sos_player_state(&f.p));
     ROW_BOOL("restore failing: light is already off", false, sos_player_level(&f.p));
-    ROW_BOOL("second stop while stopping changes nothing", false, sos_player_stop(&f.p, SOS_STOP_GO_TAP));
+    ROW_BOOL("second stop while stopping changes nothing", false, sos_player_stop(&f.p, SOS_STOP_TAP));
     ROW_INT("start while stopping is refused", SOS_START_BUSY, sos_player_start(&f.p, &f.q, SOS_PROFILE_NORMAL, 80));
     int edges = f.rec.n;
     advance(&f, 700);

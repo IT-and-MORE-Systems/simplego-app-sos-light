@@ -84,8 +84,13 @@ sos_start_result_t sos_player_start(sos_player_t *p, const sos_seq_t *seq,
     p->state = SOS_ST_SIGNALLING;
     uint32_t t = now(p);
     p->level = false;
-    p->edge_ms = t + SOS_SEG_UNITS(p->seq.seg[0]) * p->cfg.unit_ms;
-    set_level(p, true, t);
+    p->lead = p->cfg.lead_ms != 0;
+    if (p->lead) {
+        p->edge_ms = t + p->cfg.lead_ms;            /* poll goes on from there */
+    } else {
+        p->edge_ms = t + SOS_SEG_UNITS(p->seq.seg[0]) * p->cfg.unit_ms;
+        set_level(p, true, t);
+    }
     return SOS_START_OK;
 }
 
@@ -124,6 +129,12 @@ void sos_player_poll(sos_player_t *p)
     if (p->state == SOS_ST_SIGNALLING) {
         while (reached(t, p->edge_ms)) {
             uint32_t at = p->edge_ms;
+            if (p->lead) {
+                p->lead = false;                    /* the first segment begins */
+                p->edge_ms = at + SOS_SEG_UNITS(p->seq.seg[0]) * p->cfg.unit_ms;
+                set_level(p, true, at);
+                continue;
+            }
             p->idx++;
             if (p->idx > p->seq.n) {
                 p->idx = 0;
@@ -150,11 +161,15 @@ void sos_player_poll(sos_player_t *p)
 bool sos_player_next_edge(const sos_player_t *p, uint32_t *t_ms, bool *on)
 {
     if (p->state != SOS_ST_SIGNALLING) return false;
+    *t_ms = p->edge_ms;
+    if (p->lead) {
+        *on = true;
+        return true;
+    }
     /* the segment after the current one, as sos_player_poll takes it */
     unsigned i = p->idx + 1;
     if (i > p->seq.n) i = 0;
     *on = i < p->seq.n && SOS_SEG_IS_ON(p->seq.seg[i]);
-    *t_ms = p->edge_ms;
     return true;
 }
 

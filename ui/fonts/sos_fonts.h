@@ -6,14 +6,13 @@
 #include "lvgl.h"
 
 LV_FONT_DECLARE(sos_font_inter_400_13)
-LV_FONT_DECLARE(sos_font_inter_400_14)
 LV_FONT_DECLARE(sos_font_inter_400_15)
+LV_FONT_DECLARE(sos_font_inter_400_16)
 LV_FONT_DECLARE(sos_font_inter_400_17)
-LV_FONT_DECLARE(sos_font_inter_400_18)
 LV_FONT_DECLARE(sos_font_inter_400_20)
 LV_FONT_DECLARE(sos_font_inter_500_14)
 LV_FONT_DECLARE(sos_font_inter_500_15)
-LV_FONT_DECLARE(sos_font_inter_500_17)
+LV_FONT_DECLARE(sos_font_inter_500_18)
 LV_FONT_DECLARE(sos_font_inter_500_20)
 LV_FONT_DECLARE(sos_font_inter_500_21)
 LV_FONT_DECLARE(sos_font_inter_500_28)
@@ -22,5 +21,7 @@ LV_FONT_DECLARE(sos_font_inter_600_17)
 LV_FONT_DECLARE(sos_font_inter_600_20)
 LV_FONT_DECLARE(sos_font_inter_600_21)
 LV_FONT_DECLARE(sos_font_inter_600_28)
+LV_FONT_DECLARE(sos_font_number_64)
+LV_FONT_DECLARE(sos_font_number_24)
 
 #endif

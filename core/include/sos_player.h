@@ -27,7 +27,7 @@ typedef enum {
 
 typedef enum {
     SOS_STOP_NONE = 0,
-    SOS_STOP_GO_TAP,       /* the only stop the user can do */
+    SOS_STOP_TAP,          /* the taps on the screen: the only stop the user can do */
     SOS_STOP_APP_CLOSED,
     SOS_STOP_LOCK,
     SOS_STOP_ERROR
@@ -58,6 +58,7 @@ typedef struct {
     sos_output_fn out;
     void         *out_ctx;
     uint32_t      unit_ms;       /* clamped to SOS_UNIT_MS_MIN or more */
+    uint32_t      lead_ms;       /* dark from the start to the first light  */
 } sos_player_cfg_t;
 
 typedef struct {
@@ -65,6 +66,7 @@ typedef struct {
     sos_state_t      state;
     sos_seq_t        seq;
     unsigned         idx;            /* 0..seq.n; seq.n is the repeat gap   */
+    bool             lead;           /* dark before the first light         */
     uint32_t         edge_ms;        /* when the current segment ends       */
     bool             level;          /* light on                            */
     sos_stop_reason_t stop_reason;

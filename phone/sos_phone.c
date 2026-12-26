@@ -1,13 +1,13 @@
 /* SPDX-License-Identifier: AGPL-3.0-only
  * Copyright (c) 2026 IT and More Systems (SimpleGo)
  *
- * SOS Light on the SimpleGo Phone (sg_app.h, SDK 2): the page, GO, the
+ * SOS Light on the SimpleGo Phone (sg_app.h, SDK 3): the page, GO, the
  * signal's requests to the host and what the App keeps.
  *
- * The signal's light is the host's lamp: the App shows its white overlay and
- * the host switches the backlight, at the times the player scheduled. Every
- * way out of a signal (GO, back, a lock, the page going) ends in the same
- * restore, and the host restores by itself when the page goes.
+ * The signal's light is the host's lamp: a white screen with nothing on it,
+ * and the host switches the backlight at the times the player scheduled.
+ * Every way out of a signal (the taps, back, a lock, the page going) ends in
+ * the same restore, and the host restores by itself when the page goes.
  */
 #include "sos_phone.h"
 
@@ -16,24 +16,24 @@
 #include "esp_heap_caps.h"
 #include "lvgl.h"
 #include "sos_app.h"
+#include "sos_saved.h"
 /* by path: ui/ holds the PC's lv_conf.h, which the Phone's build must not see */
 #include "../ui/sos_ui.h"
 
-#define SAVED_VERSION   1
-#define HOLD_PRESS_MS   300     /* a longer press let go early is no tap */
+#if SG_APP_SDK_VERSION < 3
+#error "SOS Light needs the Phone's App SDK 3 (sg_app.h): the lamp with nothing on it"
+#endif
 
-typedef struct {
-    uint8_t version, brightness, profile, tab;
-    char text[SOS_TEXT_MAX_BYTES];
-} saved_t;
+#define HOLD_PRESS_MS   300     /* a longer press let go early is no tap */
 
 typedef struct {
     sos_app_t app;
     const sg_app_page_host_t *h;
     lv_obj_t *scr;
     uint32_t go_t0;
-    bool go_used;               /* this press stopped a signal */
-    saved_t saved;              /* what the host has stored */
+    bool go_panel;              /* this press of GO closed a panel */
+    bool closing;               /* the page goes: nothing comes back */
+    uint8_t saved[SOS_SAVED_SIZE];      /* the settings as they were opened or last stored */
 } page_t;
 
 /* ---- the player's host (sos_host_t), on the App host's requests ---- */
@@ -62,15 +62,13 @@ static sos_host_result_t op_bluetooth(void *ctx)
     return SOS_HOST_OK;
 }
 
-/* the start asks for the level first: the screen becomes a lamp here, white
- * and dark behind it, so that the first light is exactly on time */
+/* the start asks for the level first: the screen becomes a lamp here, dark
+ * until the first light */
 static sos_host_result_t op_backlight(void *ctx, uint8_t percent)
 {
     page_t *p = ctx;
     if (p->h->set_backlight(p->h->ctx, percent) != SG_APP_OK) return SOS_HOST_ERROR;
-    sos_ui_signal_screen(true);
-    p->h->full_screen(p->h->ctx, true);
-    return SOS_HOST_OK;
+    return p->h->lamp(p->h->ctx, true) ? SOS_HOST_OK : SOS_HOST_ERROR;
 }
 
 static void save(page_t *p);
@@ -85,7 +83,7 @@ static sos_host_result_t op_awake(void *ctx)
 static sos_host_result_t op_restore(void *ctx)
 {
     page_t *p = ctx;
-    sos_ui_signal_screen(false);    /* the App page is drawn again while dark */
+    if (!p->closing) sos_ui_signal_over();      /* the way back begins, drawn while it is dark */
     return res(p->h->release(p->h->ctx));
 }
 
@@ -97,16 +95,24 @@ static uint32_t now_ms(void *ctx)
     return p->h->now_ms(p->h->ctx);
 }
 
-/* every edge of the player, and the next one armed exactly at its time */
+/* the next edge of the player, armed exactly at its time */
+static void arm(void *ctx)
+{
+    page_t *p = ctx;
+    uint32_t next;
+    bool on;
+    if (sos_player_next_edge(&p->app.player, &next, &on)) p->h->light_at(p->h->ctx, next, on);
+}
+
 static void light(void *ctx, bool on, uint32_t t)
 {
     (void)t;
     page_t *p = ctx;
     p->h->light(p->h->ctx, on);
-    uint32_t next;
-    bool next_on;
-    if (sos_player_next_edge(&p->app.player, &next, &next_on)) p->h->light_at(p->h->ctx, next, next_on);
+    arm(p);
 }
+
+/* ---- the UI's other requests ---- */
 
 static void chevron(void *ctx)
 {
@@ -114,35 +120,123 @@ static void chevron(void *ctx)
     p->h->close(p->h->ctx);
 }
 
+static bool decode(void *ctx, const uint8_t *jpeg, size_t len, uint16_t w, uint16_t h, uint8_t *out)
+{
+    page_t *p = ctx;
+    return p->h->picture(p->h->ctx, jpeg, len, w, h, out);
+}
+
+static sg_app_pic_t pic(const sos_pic_t *p)
+{
+    return p ? (sg_app_pic_t){ p->buf->data, (uint16_t)p->w, (uint16_t)p->h } : (sg_app_pic_t){ 0 };
+}
+
+static bool engine(void *ctx, const sos_job_t *j)
+{
+    page_t *p = ctx;
+    if (!j) return p->h->pixels(p->h->ctx, NULL);
+    const sg_app_pixels_t job = {
+        .from = pic(j->from), .x = (uint16_t)j->x, .y = (uint16_t)j->y, .w = (uint16_t)j->w, .h = (uint16_t)j->h,
+        .over = pic(j->over), .colour = j->colour, .mix = (uint8_t)(j->mix * 255u / 256u),
+        .scale16 = (uint8_t)j->scale16, .to = j->to, .to_w = (uint16_t)j->to_w, .to_h = (uint16_t)j->to_h,
+        .to_x = (uint16_t)j->to_x, .to_y = (uint16_t)j->to_y, .alone = j->alone, .later = j->later,
+    };
+    return p->h->pixels(p->h->ctx, &job);
+}
+
+/* internal RAM, about 46 KB for less than two seconds */
+static void *fast(void *ctx, void *p, size_t n)
+{
+    (void)ctx;
+    if (n) return heap_caps_aligned_alloc(64, n, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA | MALLOC_CAP_8BIT);
+    heap_caps_free(p);
+    return NULL;
+}
+
+#if CONFIG_IDF_TARGET_ESP32P4
+/* the vector unit (sos_pie.S) */
+extern void sos_pie_mix2c(uint8_t *dst, const uint8_t *a, const uint8_t *b, const uint8_t *par, int blocks);
+extern void sos_pie_grow(uint8_t *dst, const uint8_t *src, const uint16_t *at, const uint8_t *wa, const uint8_t *wb,
+                         int blocks, uint8_t *buf);
+
+/* whole blocks of 16 pixels, and rows that begin on a multiple of 16 bytes */
+static bool blocks(const void *a, const void *b, const void *c, int32_t n)
+{
+    return n > 0 && (((uintptr_t)a | (uintptr_t)b | (uintptr_t)c | (uint32_t)n) & 15u) == 0;
+}
+
+static bool mix2c(uint8_t *dst, const uint8_t *a, const uint8_t *b, uint32_t rgb, unsigned wa, unsigned wc, int32_t n)
+{
+    static _Alignas(16) uint8_t par[80];
+    static uint32_t of = UINT32_MAX;            /* the colour in par */
+    const unsigned wb = 256u - wa - wc;
+    if (!blocks(dst, a, b, n) || wa > 255 || wb > 255 || wc > 255) return false;        /* a weight is a byte */
+    par[0] = (uint8_t)wa;
+    par[1] = (uint8_t)wb;
+    par[2] = (uint8_t)wc;
+    if (of != rgb) {
+        memset(par + 16, 128, 16);
+        for (int i = 0; i < 48; i++) par[32 + i] = (uint8_t)(rgb >> (8 * (i % 3)));
+        of = rgb;
+    }
+    sos_pie_mix2c(dst, a, b, par, (int)n / 16);
+    return true;
+}
+
+static bool grow(uint8_t *dst, const uint8_t *src, const uint16_t *at, const uint8_t *wa, const uint8_t *wb, int32_t n)
+{
+    static _Alignas(16) uint8_t buf[144];
+    if (!blocks(dst, wa, wb, n)) return false;
+    if (!buf[128]) memset(buf + 128, 128, 16);
+    sos_pie_grow(dst, src, at, wa, wb, (int)n / 16, buf);
+    return true;
+}
+#else
+#define mix2c NULL
+#define grow  NULL
+#endif
+
+static void keyboard_away(void *ctx)
+{
+    page_t *p = ctx;
+    p->h->keyboard(p->h->ctx, NULL);
+}
+
+static void dock_shift(void *ctx, int px)
+{
+    page_t *p = ctx;
+    p->h->dock_shift(p->h->ctx, px);
+    lv_obj_set_height(p->scr, px ? SG_APP_SCREEN_H : SG_APP_PAGE_H);
+}
+
+static void every_frame(void *ctx, bool on)
+{
+    page_t *p = ctx;
+    p->h->every_frame(p->h->ctx, on);
+}
+
 /* ---- what the App keeps (sealed with the profile by the host) ---- */
 
+/* Written only when something is different from what was opened: a lock
+ * closes the page, and a write to flash would hold the lock screen back. And
+ * a record this version cannot read stays where it is until the user changes
+ * something. */
 static void save(page_t *p)
 {
-    saved_t s = {
-        .version = SAVED_VERSION,
-        .brightness = p->app.brightness,
-        .profile = (uint8_t)p->app.profile,
-        .tab = (uint8_t)p->app.tab,
-    };
-    memcpy(s.text, p->app.text, strlen(p->app.text) + 1);
-    /* written only when something changed: a lock closes the page, and a
-     * write to flash would hold the lock screen back */
-    if (memcmp(&s, &p->saved, sizeof(s)) != 0 && p->h->save(p->h->ctx, &s, sizeof(s))) p->saved = s;
-    memset(&s, 0, sizeof(s));
+    uint8_t rec[SOS_SAVED_SIZE];
+    sos_saved_write(&p->app, rec);
+    if (memcmp(rec, p->saved, sizeof(rec)) != 0 && p->h->save(p->h->ctx, rec, sizeof(rec)))
+        memcpy(p->saved, rec, sizeof(rec));
+    memset(rec, 0, sizeof(rec));
 }
 
 static void load(page_t *p)
 {
-    saved_t s;
+    uint8_t rec[SOS_SAVED_SIZE + 64];           /* a longer one is seen as one */
     size_t n = 0;
-    if (!p->h->load(p->h->ctx, &s, sizeof(s), &n) || n != sizeof(s) || s.version != SAVED_VERSION) return;
-    s.text[sizeof(s.text) - 1] = 0;
-    p->saved = s;
-    sos_app_set_brightness(&p->app, s.brightness);
-    if (s.profile < SOS_PROFILE_COUNT) sos_app_set_profile(&p->app, (sos_profile_t)s.profile);
-    sos_app_set_tab(&p->app, s.tab == SOS_TAB_CUSTOM ? SOS_TAB_CUSTOM : SOS_TAB_SOS);
-    if (s.text[0]) lv_textarea_set_text(sos_ui_textarea(), s.text);
-    memset(&s, 0, sizeof(s));
+    if (p->h->load(p->h->ctx, rec, sizeof(rec), &n)) (void)sos_saved_read(&p->app, rec, n);
+    memset(rec, 0, sizeof(rec));
+    sos_saved_write(&p->app, p->saved);
 }
 
 static void ta_keyboard(lv_event_t *e)
@@ -166,14 +260,17 @@ static void *page_open(struct _lv_obj_t *parent, const sg_app_page_host_t *host,
         .lang = host->lang == SG_APP_LANG_DE ? SOS_LANG_DE : SOS_LANG_EN,
     };
     sos_app_init(&p->app, &ac);
-    const sos_ui_cfg_t uc = { .on_close = chevron, .ctx = p, .light = light };
+    load(p);
+    const sos_tools_t tools = { .ctx = p, .engine = engine, .fast = fast, .mix2c = mix2c, .grow = grow };
+    const sos_ui_cfg_t uc = {
+        .ctx = p, .on_close = chevron, .decode = decode, .keyboard_away = keyboard_away,
+        .dock_shift = dock_shift, .every_frame = every_frame, .tools = &tools, .light = light, .armed = arm,
+    };
     sos_ui_create(p->scr, &p->app, &uc);
     /* the UI cleared the screen's style, its place and size with it */
     lv_obj_set_pos(p->scr, 0, 0);
     lv_obj_set_size(p->scr, SG_APP_PAGE_W, SG_APP_PAGE_H);
     lv_obj_add_event_cb(sos_ui_textarea(), ta_keyboard, LV_EVENT_CLICKED, p);
-    load(p);
-    sos_ui_refresh();
     return p;
 }
 
@@ -181,6 +278,7 @@ static void page_close(void *state, sg_app_page_why_t why, void *ctx)
 {
     (void)ctx;
     page_t *p = state;
+    p->closing = true;
     if (why == SG_APP_PAGE_LOCK) sos_app_on_lock(&p->app);
     else sos_app_on_close(&p->app);
     save(p);
@@ -201,23 +299,34 @@ static bool page_go(void *state, sg_app_go_t ev, void *ctx)
     (void)ctx;
     page_t *p = state;
     if (ev == SG_APP_GO_DOWN) {
-        p->go_used = sos_app_signalling(&p->app);   /* a press while signalling stops it */
         p->go_t0 = now_ms(p);
-        sos_app_go_down(&p->app);
-        return p->go_used;
+        p->go_panel = !sos_ui_go_down();
+        return false;
+    }
+    if (p->go_panel) {              /* that press was for the panel */
+        p->go_panel = false;
+        return ev == SG_APP_GO_UP;
     }
     bool fired = p->app.go_fired;
     uint32_t held = now_ms(p) - p->go_t0;
     sos_app_go_up(&p->app);
     /* a hold let go early is no tap: the page stays */
-    return ev == SG_APP_GO_UP && (p->go_used || fired || held >= HOLD_PRESS_MS);
+    return ev == SG_APP_GO_UP && (fired || held >= HOLD_PRESS_MS);
 }
 
+/* the host's way back: an open panel first; nothing on the way to the signal */
 static bool page_back(void *state, void *ctx)
 {
-    (void)state;
     (void)ctx;
-    return sos_ui_menu_close();
+    page_t *p = state;
+    return sos_app_busy(&p->app) || sos_ui_panel_close();
+}
+
+static void page_touch(void *state, uint32_t t_ms, void *ctx)
+{
+    (void)ctx;
+    page_t *p = state;
+    sos_app_touch(&p->app, t_ms);
 }
 
 static const sg_hook_page_ops_t PAGE = {
@@ -226,6 +335,7 @@ static const sg_hook_page_ops_t PAGE = {
     .close = page_close,
     .go = page_go,
     .back = page_back,
+    .touch = page_touch,
 };
 
 static const sg_hook_t HOOKS[] = {
@@ -236,9 +346,9 @@ static const sg_hook_t HOOKS[] = {
 static const sg_app_info_t INFO = {
     .line_key = "S_SOS_LINE",
     .about_key = "S_SOS_ABOUT",
-    .does = { "S_SOS_D1", "S_SOS_D2", "S_SOS_D3", "S_SOS_D4" },
-    .news = { "S_SOS_N1" },
-    .date = 20261225,
+    .does = { "S_SOS_D1", "S_SOS_D2", "S_SOS_D3", "S_SOS_D4", "S_SOS_D5" },
+    .news = { "S_SOS_N1", "S_SOS_N2", "S_SOS_N3" },
+    .date = 20261226,
     .category_key = "S_AP_C_SAFETY",
     .scope_key = "S_AP_PROFILE",
     .scope_sub_key = "S_AP_THIS_PROF",
@@ -256,7 +366,7 @@ const sg_app_desc_t simplego_sos_light_app = {
     .sdk_version = SG_APP_SDK_VERSION,
     .id = SOS_PHONE_APP_ID,
     .name_key = "S_SOS_NAME",
-    .version = 1,
+    .version = 2,
     .default_state = SG_APP_ABSENT,
     .deactivate_policy = SG_APP_STOP_KEEP_DATA,
     .hooks = HOOKS,

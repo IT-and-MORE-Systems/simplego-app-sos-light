@@ -22,11 +22,13 @@ typedef struct {
     void *ctx;
 } sos_dock_cbs_t;
 
-/* the Dock's starry sky: created first, so a flashing overlay can cover it */
+/* the Dock's ground */
 lv_obj_t *sos_dock_mock_bg(lv_obj_t *parent);
-/* GO, its chevrons and the two handles: created last, they stay on top of
- * the flash. While GO is pressed it shows the Phone's press look (scale 0.92). */
+/* GO, its chevrons and the two handles on it. While GO is pressed it shows
+ * the Phone's press look (scale 0.92). */
 void sos_dock_mock_controls(lv_obj_t *parent, const sos_dock_cbs_t *cbs);
 void sos_dock_mock_go_center(int *x, int *y);
+/* the whole Dock down by px (the way to the signal) */
+void sos_dock_mock_shift(int px);
 
 #endif

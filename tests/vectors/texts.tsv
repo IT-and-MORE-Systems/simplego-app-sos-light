@@ -1,4 +1,4 @@
-# key<TAB>EN<TAB>DE : transcribed from the briefing's text table (Apps 04, section 3); refused_char changed on 2026-12-20: it names the character (%s)
+# key<TAB>EN<TAB>DE : the App's texts. From the text table of Apps 04; refused_char names the character since 2026-12-20; Apps 18: how the signal ends (texts of its page template), no more "Tap GO to stop"
 title	SOS Light	SOS Light
 ready	Ready to signal	Bereit zum Signal
 no_internet	No internet needed	Kein Internet nötig
@@ -15,5 +15,25 @@ profile_reserve_line	Pauses radios and background apps	Pausiert Funk und Hinterg
 reserve_offline_note	No messages arrive while you signal.	Während des Signals kommen keine Nachrichten an.
 hold_go	Hold GO to signal	GO halten zum Signalisieren
 light_only	Light only. No emergency call.	Nur Licht. Kein Notruf.
-stop_hint	Tap GO to stop	GO antippen zum Beenden
 refused_char	"%s" has no Morse code	„%s“ hat keinen Morsecode
+custom_placeholder	Type your message	Nachricht eingeben
+translit_note	%s is sent as %s	%s wird als %s gesendet
+end_title	How the signal ends	So endet das Signal
+end_with	With	Mit
+end_double	Double tap	Doppeltipp
+end_triple	Triple tap	Dreifachtipp
+end_lock	Nothing ends it for	Nichts beendet es für
+end_off	Off	Aus
+end_15	15 min	15 Min.
+end_own	Custom	Eigene
+end_min	min	Min.
+end_line_double	Double tap ends it	Doppeltipp beendet es
+end_line_triple	Triple tap ends it	Dreifachtipp beendet es
+end_line_double_after	Double tap ends it after %s min	Doppeltipp beendet es nach %s Min.
+end_line_triple_after	Triple tap ends it after %s min	Dreifachtipp beendet es nach %s Min.
+end_note_double	A double tap anywhere on the screen. Nothing else shows while it signals.	Ein Doppeltipp irgendwo auf dem Display. Sonst ist beim Signal nichts zu sehen.
+end_note_triple	A triple tap anywhere on the screen. Nothing else shows while it signals.	Ein Dreifachtipp irgendwo auf dem Display. Sonst ist beim Signal nichts zu sehen.
+end_note_double_1	For 1 minute no touch ends the light. Then a double tap does.	1 Minute lang beendet keine Berührung das Licht. Danach beendet es ein Doppeltipp.
+end_note_triple_1	For 1 minute no touch ends the light. Then a triple tap does.	1 Minute lang beendet keine Berührung das Licht. Danach beendet es ein Dreifachtipp.
+end_note_double_n	For %s minutes no touch ends the light. Then a double tap does.	%s Minuten lang beendet keine Berührung das Licht. Danach beendet es ein Doppeltipp.
+end_note_triple_n	For %s minutes no touch ends the light. Then a triple tap does.	%s Minuten lang beendet keine Berührung das Licht. Danach beendet es ein Dreifachtipp.

@@ -21,8 +21,9 @@ option(SOS_BUILD_UI "Build the LVGL UI and the PNG renderer (fetches LVGL 9.6.0)
 add_library(sos_core STATIC
     core/src/sos_morse.c
     core/src/sos_player.c
-    core/src/sos_film.c
     core/src/sos_app.c
+    core/src/sos_film.c
+    core/src/sos_saved.c
     core/src/sos_i18n.c)
 target_include_directories(sos_core PUBLIC core/include)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
@@ -35,7 +36,7 @@ if(SOS_BUILD_TESTS)
         tests/test_main.c tests/test_util.c tests/fake_host.c
         tests/test_morse.c tests/test_timing.c tests/test_flash.c
         tests/test_player.c tests/test_profiles.c tests/test_app.c tests/test_i18n.c tests/test_translit.c
-        tests/test_film.c)
+        tests/test_end.c tests/test_film.c tests/test_saved.c)
     target_link_libraries(sos_tests PRIVATE sos_core)
     target_compile_definitions(sos_tests PRIVATE __USE_MINGW_ANSI_STDIO=1
         SOS_VECTOR_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/vectors")

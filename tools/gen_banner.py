@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 IT and More Systems (SimpleGo)
 """The README banner: the lens and the title on the App's dark background.
-Needs assets/lens.png (tools/gen_lens.py) and the Inter fonts.
+Needs assets/lens and the Inter fonts.
 
     python tools/gen_banner.py FONT_DIR
 """
@@ -20,7 +20,7 @@ def main():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     W, H = 1280, 320
     bg = Image.new('RGBA', (W, H), (10, 10, 11, 255))
-    lens = Image.open(os.path.join(root, 'assets', 'lens.png')).convert('RGBA')
+    lens = Image.open(os.path.join(root, 'assets', 'lens', 'lit.png')).convert('RGBA')
     lens = lens.resize((int(lens.width * 1.05), int(lens.height * 1.05)), Image.LANCZOS)
     bg.alpha_composite(lens, (W - lens.width - 60, (H - lens.height) // 2))
     d = ImageDraw.Draw(bg)

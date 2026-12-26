@@ -1,186 +1,323 @@
 /* SPDX-License-Identifier: AGPL-3.0-only
  * Copyright (c) 2026 IT and More Systems (SimpleGo)
+ *
+ * The page: head, the two sections side by side on one strip, brightness and
+ * what is below it; and the step that moves everything.
  */
-#include "sos_ui.h"
+#include "sos_ui_priv.h"
 
 #include <stdio.h>
 #include <string.h>
 
 #include "sos_dock_mock.h"
-#include "sos_fonts.h"
-#include "sos_images.h"
-#include "sos_pattern.h"
-#include "sos_ruler.h"
-#include "sos_theme.h"
-
-/* vertical layout of the App area (480 x 708), pixels from its top */
-#define Y_HDR_CY        38
-#define Y_DIV1          72
-#define Y_TAB_CY        98
-#define Y_TAB_UL        121
-#define Y_LENS          124      /* image 440 x 280, the glass is centred in it */
-#define Y_DOTS_CY       414
-#define Y_BR_CY         452
-#define Y_RULER_CY      486
-#define Y_DIV2          518
-#define Y_PW_TITLE_CY   548
-#define Y_PW_LINE_CY    574
-#define Y_HOLD_CY       628
-#define Y_LIGHT_CY      660
-#define CUSTOM_CARD_Y   124
-#define CUSTOM_CARD_H   112
-#define CUSTOM_HINT_CY  254
-#define CUSTOM_PAT_Y    272
-#define CUSTOM_PAT_H    134
 
 #define CONTENT_W       (SOS_SCREEN_W - 2 * SOS_MARGIN)
+#define TICK_MS         10      /* the page's step while nothing moves */
+#define LOAD_AFTER_MS   900     /* the pictures of the light come after the page has slid in */
+#define TAKE_AT_MS      200     /* GO is held: the page's pictures are taken for the way */
+#define DRAG_MIN        8
+#define FIELD_Y         132
+#define FIELD_H         104
+#define HINT_CY         254
 
-typedef struct {
-    sos_app_t *app;
-    sos_ui_cfg_t cfg;
-    lv_obj_t *area, *flash, *pill, *pill_lbl;
-    lv_obj_t *chev, *title, *dot, *st1, *st2, *div1;
-    lv_obj_t *tab[2], *tab_ul;
-    lv_obj_t *lens, *pat_sos;
-    lv_obj_t *card, *ta, *counter, *hint, *note, *pat_custom;
-    lv_obj_t *br_lbl, *br_val, *ruler, *sun, *div2;
-    lv_obj_t *pw_row, *pw_icon, *pw_title, *pw_line, *pw_val, *pw_chev;
-    lv_obj_t *hold, *hold_clip, *hold_fill, *light;
-    int hold_tw;                     /* width of the hold line's text, px */
-    /* profile choice */
-    lv_obj_t *menu_dim, *menu_card, *menu_title;
-    lv_obj_t *menu_row[SOS_PROFILE_COUNT], *menu_name[SOS_PROFILE_COUNT];
-    lv_obj_t *menu_line[SOS_PROFILE_COUNT], *menu_check[SOS_PROFILE_COUNT];
-    lv_obj_t *menu_note;
-    bool menu_is_open;
-    bool flash_white;
-} ui_t;
-
-static ui_t U;
-
+/* the sections' names */
+static const int k_tab_cx[2] = { 253, 664 };            /* the middle, in half pixels */
+static const sos_text_id_t k_tab_text[2] = { SOS_T_TAB_SOS, SOS_T_TAB_CUSTOM };
 static const sos_text_id_t k_profile_name[SOS_PROFILE_COUNT] = {
     SOS_T_PROFILE_NORMAL, SOS_T_PROFILE_SAVER, SOS_T_PROFILE_RESERVE };
 static const sos_text_id_t k_profile_line[SOS_PROFILE_COUNT] = {
     SOS_T_PROFILE_NORMAL_LINE, SOS_T_PROFILE_SAVER_LINE, SOS_T_PROFILE_RESERVE_LINE };
 
+typedef struct {
+    sos_app_t *app;
+    sos_ui_cfg_t cfg;
+    lv_obj_t *area, *flash;
+    /* head */
+    lv_obj_t *head, *title, *dot, *st1, *st2;
+    lv_obj_t *tab[2][2];                /* the name at rest, and chosen */
+    lv_obj_t *tab_ul;
+    int tab_w[2];                       /* the line under a name */
+    /* the strip with the two sections */
+    lv_obj_t *strip, *pane[2];
+    lv_obj_t *lens, *row_sos, *row_text;
+    lv_obj_t *card, *ta, *counter, *hint, *note;
+    sos_move_t pos;                     /* 0: SOS, SOS_ONE: Custom Morse */
+    bool press, drag;
+    int press_x, press_pos;
+    uint32_t press_t;
+    /* brightness and below */
+    lv_obj_t *low, *br_lbl, *br_val, *ruler;
+    lv_obj_t *pw_title, *pw_line, *pw_val;
+    lv_obj_t *hold, *hold_clip, *hold_fill, *end_lbl, *end_chev, *light;
+    int hold_tw;                        /* width of the hold line's text */
+    sos_move_t fill;                    /* its gold, 0..SOS_HOLD_MS */
+    /* the lamp */
+    sos_marks_t marks[2];
+    sos_lamp_t lamp[2];
+    sos_lamp_view_t view[2];
+    uint32_t opened;
+    bool flash_white;
+    bool fast;                          /* frames at the display's rate were asked for */
+    int dock;
+    int lang;
+} ui_t;
+
+static ui_t U;
+static lv_timer_t *s_timer;
+
 /* ---- small helpers ------------------------------------------------------ */
 
-static const char *tr(sos_text_id_t id) { return sos_tr(U.app->lang, id); }
+sos_app_t *sos_ui_app(void) { return U.app; }
+uint32_t sos_ui_now(void) { return U.app->clock.now_ms(U.app->clock.ctx); }
+const char *sos_ui_tr(sos_text_id_t id) { return sos_tr(U.app->lang, id); }
 
-static lv_obj_t *mk_label(lv_obj_t *parent, const lv_font_t *font, uint32_t color)
+void sos_move_to(sos_move_t *m, int to, uint32_t ms, int (*ease)(int))
+{
+    *m = (sos_move_t){ .on = true, .t0 = sos_ui_now(), .ms = ms, .from = m->now, .to = to, .now = m->now, .ease = ease };
+}
+
+bool sos_move_step(sos_move_t *m)
+{
+    if (!m->on) return false;
+    uint32_t t = sos_ui_now() - m->t0;
+    if (t >= m->ms) {
+        m->on = false;
+        m->now = m->to;
+        return true;
+    }
+    int x = (int)(t * SOS_ONE / m->ms);
+    if (m->ease) x = m->ease(x);
+    m->now = m->from + (m->to - m->from) * x / SOS_ONE;
+    return true;
+}
+
+lv_obj_t *sos_label(lv_obj_t *parent, const lv_font_t *font, uint32_t color)
 {
     lv_obj_t *l = lv_label_create(parent);
     lv_obj_set_style_text_font(l, font, 0);
     lv_obj_set_style_text_color(l, SOS_COL(color), 0);
     lv_label_set_long_mode(l, LV_LABEL_LONG_CLIP);
-    lv_obj_remove_flag(l, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(l, false);
     return l;
 }
 
-static int lh(const lv_font_t *f) { return (int)lv_font_get_line_height(f); }
-
-/* centre a label's line on y and put its left edge at x */
-static void at_left(lv_obj_t *l, int x, int cy)
+bool sos_text_set(lv_obj_t *l, const char *text)
 {
-    const lv_font_t *f = lv_obj_get_style_text_font(l, 0);
-    lv_obj_set_pos(l, x, cy - lh(f) / 2);
+    if (strcmp(lv_label_get_text(l), text) == 0) return false;
+    lv_label_set_text(l, text);
+    return true;
 }
 
-static void at_right(lv_obj_t *l, int right_x, int cy)
+int sos_text_w(const lv_obj_t *l)
 {
-    const lv_font_t *f = lv_obj_get_style_text_font(l, 0);
-    lv_label_set_long_mode(l, LV_LABEL_LONG_CLIP);
     lv_obj_update_layout(l);
-    lv_obj_set_pos(l, right_x - lv_obj_get_width(l), cy - lh(f) / 2);
+    return lv_obj_get_width(l);
 }
 
-static void at_center(lv_obj_t *l, int cx, int cy)
+/* The top of a line whose middle is at cy, as CSS places Inter: LVGL's line
+ * is a little higher than the font's own, by more the larger the font (28
+ * high is the 21 px size, whose line rounds up most) */
+int sos_line_top(const lv_font_t *f, int cy)
 {
-    const lv_font_t *f = lv_obj_get_style_text_font(l, 0);
-    lv_obj_update_layout(l);
-    lv_obj_set_pos(l, cx - lv_obj_get_width(l) / 2, cy - lh(f) / 2);
+    int h = (int)lv_font_get_line_height(f);
+    return cy - (h + 1) / 2 - h / 26 - (h == 28);
 }
 
-static lv_obj_t *mk_icon(lv_obj_t *parent, const lv_image_dsc_t *src, uint32_t color)
+static int top_of(const lv_obj_t *l, int cy) { return sos_line_top(lv_obj_get_style_text_font(l, 0), cy); }
+
+void sos_at_left(lv_obj_t *l, int x, int cy) { lv_obj_set_pos(l, x, top_of(l, cy)); }
+void sos_at_right(lv_obj_t *l, int right, int cy) { lv_obj_set_pos(l, right - sos_text_w(l), top_of(l, cy)); }
+void sos_at_center(lv_obj_t *l, int cx, int cy) { lv_obj_set_pos(l, cx - sos_text_w(l) / 2, top_of(l, cy)); }
+
+lv_obj_t *sos_icon(lv_obj_t *parent, const lv_image_dsc_t *src, uint32_t color, int x, int y)
 {
     lv_obj_t *im = lv_image_create(parent);
     lv_image_set_src(im, src);
     lv_obj_set_style_image_recolor(im, SOS_COL(color), 0);
     lv_obj_set_style_image_recolor_opa(im, LV_OPA_COVER, 0);
-    lv_obj_remove_flag(im, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(im, false);
+    lv_obj_set_pos(im, x, y);
     return im;
 }
 
-static lv_obj_t *mk_line(lv_obj_t *parent, int y)
-{
-    lv_obj_t *l = lv_obj_create(parent);
-    lv_obj_remove_style_all(l);
-    lv_obj_set_size(l, CONTENT_W, 1);
-    lv_obj_set_pos(l, SOS_MARGIN, y);
-    lv_obj_set_style_bg_color(l, SOS_COL(SOS_C_LINE), 0);
-    lv_obj_set_style_bg_opa(l, LV_OPA_COVER, 0);
-    lv_obj_remove_flag(l, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
-    return l;
-}
-
-static lv_obj_t *mk_box(lv_obj_t *parent, int x, int y, int w, int h)
+lv_obj_t *sos_box(lv_obj_t *parent, int x, int y, int w, int h)
 {
     lv_obj_t *b = lv_obj_create(parent);
     lv_obj_remove_style_all(b);
     lv_obj_set_pos(b, x, y);
     lv_obj_set_size(b, w, h);
-    lv_obj_remove_flag(b, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(b, false);
+    lv_obj_set_clickable(b, false);
     return b;
+}
+
+void sos_ground(lv_obj_t *o, uint32_t color)
+{
+    lv_obj_set_style_bg_color(o, SOS_COL(color), 0);
+    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+}
+
+void sos_show(lv_obj_t *o, bool on)
+{
+    lv_obj_set_hidden(o, !on);
+}
+
+static lv_obj_t *button(lv_obj_t *parent, int x, int y, int w, int h, lv_event_cb_t cb, int arg)
+{
+    lv_obj_t *b = sos_box(parent, x, y, w, h);
+    lv_obj_set_clickable(b, true);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, (void *)(intptr_t)arg);
+    return b;
+}
+
+static void rule(lv_obj_t *parent, int y)
+{
+    sos_ground(sos_box(parent, SOS_MARGIN, y, CONTENT_W, 1), SOS_C_LINE);
 }
 
 /* "Hold GO to signal" with GO in gold: the GO of the translation is found
  * in the text, so it works in every language */
-static void set_hold_text(lv_obj_t *l, const char *text)
+static void hold_text(char *buf, size_t n)
 {
-    char buf[128];
-    const char *go = strstr(text, "GO");
-    if (!go) { lv_label_set_text(l, text); return; }
-    snprintf(buf, sizeof buf, "%.*s#EACB6B GO#%s", (int)(go - text), text, go + 2);
-    lv_label_set_text(l, buf);
+    const char *text = sos_ui_tr(SOS_T_HOLD_GO), *go = strstr(text, "GO");
+    if (go) snprintf(buf, n, "%.*s#E9CC69 GO#%s", (int)(go - text), text, go + 2);
+    else snprintf(buf, n, "%s", text);
 }
 
-/* ---- events ------------------------------------------------------------- */
+/* the page takes no touch on the way to the signal, in it and on the way back */
+static bool idle(void) { return !sos_app_busy(U.app); }
+
+/* the field is left: the keyboard goes with it */
+static void field_leave(void)
+{
+    if (!lv_obj_has_state(U.ta, LV_STATE_FOCUSED)) return;
+    if (U.cfg.keyboard_away) U.cfg.keyboard_away(U.cfg.ctx);
+    lv_obj_remove_state(U.ta, LV_STATE_FOCUSED);
+    lv_obj_send_event(U.ta, LV_EVENT_DEFOCUSED, NULL);
+}
+
+/* ---- the sections: one strip, the line under their names goes along -------- */
+
+/* the lamp as it is now, in a section that can be seen */
+static void lamp_paint(int section)
+{
+    if (lv_obj_is_hidden(U.pane[section])) return;
+    if (section) {
+        sos_row_set(U.row_text, &U.view[1]);
+    } else {
+        sos_lens_set(U.lens, &U.view[0].glass);
+        sos_row_set(U.row_sos, &U.view[0]);
+    }
+}
+
+/* v: 0 SOS, SOS_ONE Custom Morse; a little beyond at the ends */
+static void strip_put(int v)
+{
+    U.pos.now = v;
+    int x = -SOS_SCREEN_W * v / SOS_ONE;
+    lv_obj_set_x(U.pane[0], x);
+    lv_obj_set_x(U.pane[1], x + SOS_SCREEN_W);
+    /* what cannot be seen is not drawn */
+    bool in[2] = { x > -SOS_SCREEN_W, x < 0 };
+    for (int i = 0; i < 2; i++) {
+        if (in[i] != lv_obj_is_hidden(U.pane[i])) continue;
+        sos_show(U.pane[i], in[i]);
+        lamp_paint(i);
+    }
+
+    /* its front edge runs ahead, its back edge follows */
+    int lead = LV_MIN(SOS_ONE, v * 135 / 100), lag = LV_MAX(0, (v - 266) * 100 / 74);
+    int l0 = k_tab_cx[0] - U.tab_w[0], l1 = k_tab_cx[1] - U.tab_w[1];           /* half pixels */
+    int r0 = k_tab_cx[0] + U.tab_w[0], r1 = k_tab_cx[1] + U.tab_w[1];
+    int l = l0 + (l1 - l0) * lag / SOS_ONE, r = r0 + (r1 - r0) * lead / SOS_ONE;
+    lv_obj_set_pos(U.tab_ul, (l + 1) / 2, 121);
+    lv_obj_set_width(U.tab_ul, LV_MAX((r + 1) / 2 - (l + 1) / 2, 2));
+
+    int on = LV_CLAMP(0, v, SOS_ONE) * 255 / SOS_ONE;
+    for (int i = 0; i < 2; i++) {
+        int o = i ? on : 255 - on;
+        lv_obj_set_style_text_opa(U.tab[i][1], (lv_opa_t)o, 0);
+        lv_obj_set_style_text_opa(U.tab[i][0], (lv_opa_t)(255 - o), 0);
+    }
+}
+
+static void strip_go(int section, uint32_t ms)
+{
+    if (!section) field_leave();
+    sos_app_set_tab(U.app, section ? SOS_TAB_CUSTOM : SOS_TAB_SOS);
+    int to = section ? SOS_ONE : 0;
+    if (U.pos.now != to) sos_move_to(&U.pos, to, ms, sos_ease_slide);
+}
 
 static void tab_click(lv_event_t *e)
 {
-    int which = (int)(intptr_t)lv_event_get_user_data(e);
-    sos_app_set_tab(U.app, which ? SOS_TAB_CUSTOM : SOS_TAB_SOS);
+    if (!idle() || sos_panel_shown()) return;
+    strip_go((int)(intptr_t)lv_event_get_user_data(e), SOS_MOVE_IN_MS);
 }
+
+static void strip_touch(lv_event_t *e)
+{
+    lv_event_code_t code = lv_event_get_code(e);
+    lv_indev_t *in = lv_indev_active();
+    lv_point_t p = { 0, 0 };
+    if (in) lv_indev_get_point(in, &p);
+    if (code == LV_EVENT_PRESSED) {
+        if (!idle()) return;
+        U.press = true;
+        U.drag = false;
+        U.press_x = p.x;
+        U.press_pos = U.pos.now;
+        U.press_t = sos_ui_now();
+        U.pos.on = false;               /* the finger holds it */
+        return;
+    }
+    if (!U.press) return;
+    int dx = p.x - U.press_x;
+    if (code == LV_EVENT_PRESSING) {
+        if (LV_ABS(dx) > DRAG_MIN) U.drag = true;
+        if (!U.drag) return;
+        int v = U.press_pos - dx * SOS_ONE / SOS_SCREEN_W;
+        if (v < 0) v = v * 3 / 10;                          /* at the ends it gives way like rubber */
+        if (v > SOS_ONE) v = SOS_ONE + (v - SOS_ONE) * 3 / 10;
+        if (v != U.pos.now) strip_put(v);
+        return;
+    }
+    /* let go: to the nearer side, or where a quick move goes */
+    U.press = false;
+    int to = U.pos.now > SOS_ONE / 2;
+    if (!U.drag) to = U.app->tab == SOS_TAB_CUSTOM;
+    else if ((uint32_t)LV_ABS(dx) * 10 > (sos_ui_now() - U.press_t) * 4) to = dx < 0;
+    U.drag = false;
+    strip_go(to, SOS_MOVE_FINGER_MS);
+}
+
+/* ---- other touches ------------------------------------------------------------ */
 
 static void close_click(lv_event_t *e)
 {
     (void)e;
+    if (!idle()) return;
     sos_app_on_close(U.app);
     if (U.cfg.on_close) U.cfg.on_close(U.cfg.ctx);
 }
 
-static void ruler_cb(void *ctx, int percent)
+static void ruler_value(void *ctx, int percent)
 {
     (void)ctx;
     sos_app_set_brightness(U.app, percent);
 }
 
-static void menu_show(bool on)
+static void ruler_touch(void *ctx, bool down)
 {
-    U.menu_is_open = on;
-    if (on) lv_obj_remove_flag(U.menu_dim, LV_OBJ_FLAG_HIDDEN);
-    else lv_obj_add_flag(U.menu_dim, LV_OBJ_FLAG_HIDDEN);
-    sos_ui_refresh();
+    (void)ctx;
+    for (int i = 0; i < 2; i++) sos_lamp_ruler(&U.lamp[i], sos_ui_now(), down && idle());
 }
 
-static void power_click(lv_event_t *e) { (void)e; menu_show(true); }
-static void menu_dim_click(lv_event_t *e) { (void)e; menu_show(false); }
-
-static void menu_row_click(lv_event_t *e)
+static void panel_click(lv_event_t *e)
 {
-    int p = (int)(intptr_t)lv_event_get_user_data(e);
-    sos_app_set_profile(U.app, (sos_profile_t)p);
-    menu_show(false);
+    if (!idle() || sos_panel_shown()) return;
+    field_leave();
+    sos_panel_open((int)(intptr_t)lv_event_get_user_data(e));
 }
 
 static void ta_insert(lv_event_t *e)
@@ -203,28 +340,37 @@ static void ta_changed(lv_event_t *e)
 {
     (void)e;
     sos_app_set_text(U.app, lv_textarea_get_text(U.ta));
+    sos_marks_of(&U.marks[1], U.app->custom_valid ? &U.app->seq_custom : NULL);
+    sos_row_set_text(U.row_text, U.app->custom_valid ? &U.app->seq_custom : NULL);
+    lamp_paint(1);
+    sos_lamp_restart(&U.lamp[1]);
 }
 
 static void ta_focus(lv_event_t *e)
 {
-    bool f = lv_event_get_code(e) == LV_EVENT_FOCUSED;
-    lv_obj_set_style_border_color(U.card, SOS_COL(f ? SOS_C_GOLD : SOS_C_TILE_BORDER), 0);
+    (void)e;
+    sos_ui_refresh();                                   /* the field's frame */
+}
+
+static void flash_touch(lv_event_t *e)
+{
+    (void)e;
+    sos_app_touch(U.app, sos_ui_now());
 }
 
 #ifndef SOS_NO_DOCK_MOCK
-static void go_down(void *ctx) { (void)ctx; sos_app_go_down(U.app); }
+static void go_down(void *ctx) { (void)ctx; (void)sos_ui_go_down(); }
 static void go_up(void *ctx) { (void)ctx; sos_app_go_up(U.app); }
 #endif
+
+/* ---- the controller's hooks ------------------------------------------------------ */
 
 static void on_light(void *ctx, bool on, uint32_t t)
 {
     (void)ctx;
     U.flash_white = on;
-    if (U.cfg.light) {
-        U.cfg.light(U.cfg.ctx, on, t);      /* the overlay stays white */
-        return;
-    }
-    lv_obj_set_style_bg_color(U.flash, on ? lv_color_white() : lv_color_black(), 0);
+    if (U.cfg.light) U.cfg.light(U.cfg.ctx, on, t);
+    else lv_obj_set_style_bg_color(U.flash, on ? lv_color_white() : lv_color_black(), 0);
 }
 
 static void on_change(void *ctx)
@@ -233,90 +379,231 @@ static void on_change(void *ctx)
     sos_ui_refresh();
 }
 
-/* "Hold GO to signal" fills with gold from left to right while GO is held
- * (0 to SOS_HOLD_MS), and is empty again the moment GO is let go early */
-static void hold_fill_update(void)
+static void dock_to(int px)
 {
-    unsigned held = sos_app_go_progress(U.app);
-    int w = U.hold_tw * (int)held / (int)SOS_HOLD_MS;
-    if (w > U.hold_tw) w = U.hold_tw;
-    if (lv_obj_get_width(U.hold_clip) != w) lv_obj_set_width(U.hold_clip, w);
+    if (px == U.dock) return;
+    U.dock = px;
+    if (U.cfg.dock_shift) U.cfg.dock_shift(U.cfg.ctx, px);
+#ifndef SOS_NO_DOCK_MOCK
+    if (U.cfg.dock_mock) sos_dock_mock_shift(px);
+#endif
 }
 
-static void timer_cb(lv_timer_t *t)
+/* the gold of the hold line: with the hold, back to nothing after it */
+static void fill_put(int held)
+{
+    U.fill.now = held;
+    lv_obj_set_width(U.hold_clip, U.hold_tw * held / (int)SOS_HOLD_MS);
+}
+
+/* The page's pictures for the way to the signal: with the line full of gold,
+ * as it is when they are needed. One in each step while GO is held, or all. */
+static void take_for_the_way(bool all)
+{
+    int held = U.fill.now;
+    fill_put(SOS_HOLD_MS);
+    while (sos_stage_next(U.app->tab == SOS_TAB_CUSTOM) && all) {
+    }
+    fill_put(held);
+}
+
+static void on_phase(void *ctx, sos_phase_t ph)
+{
+    (void)ctx;
+    switch (ph) {
+    case SOS_PH_PARTING:
+        field_leave();
+        take_for_the_way(true);
+        U.press = U.drag = false;
+        break;
+    case SOS_PH_SIGNAL:                 /* the lamp is dark and covers everything */
+        if (!U.cfg.light) {
+            U.flash_white = false;
+            lv_obj_set_style_bg_color(U.flash, lv_color_black(), 0);
+            sos_show(U.flash, true);
+        }
+        sos_stage_hide();
+        if (U.cfg.armed) U.cfg.armed(U.cfg.ctx);
+        break;
+    case SOS_PH_RETURN:
+        if (!sos_stage_taken()) sos_ui_signal_over();   /* the start was refused */
+        break;
+    case SOS_PH_PAGE:
+        sos_stage_hide();
+        sos_show(U.flash, false);
+        dock_to(0);
+        break;
+    }
+}
+
+void sos_ui_signal_over(void)
+{
+    if (!U.app) return;
+    fill_put(0);
+    for (int i = 0; i < 2; i++) sos_lamp_restart(&U.lamp[i]);
+    int i = U.app->tab == SOS_TAB_CUSTOM;
+    sos_lamp_step(&U.lamp[i], sos_ui_now(), &U.marks[i], false, 0, U.app->brightness, &U.view[i]);
+    lamp_paint(i);
+    if (sos_stage_take(i)) {
+        dock_to(SOS_DOCK_AWAY);
+        sos_stage_return(0);
+    } else {
+        dock_to(0);
+    }
+    sos_show(U.flash, false);
+}
+
+/* ---- the step --------------------------------------------------------------------- */
+
+/* the film plays on the page as it stands: power profile Normal, nothing
+ * open over it, no finger moving it */
+static bool may_play(int section)
+{
+    return U.app->phase == SOS_PH_PAGE && U.app->profile == SOS_PROFILE_NORMAL && sos_lens_ready(U.lens) &&
+           (int)(U.app->tab == SOS_TAB_CUSTOM) == section && !U.drag && !sos_panel_shown() &&
+           !lv_obj_has_state(U.ta, LV_STATE_FOCUSED) && lv_obj_is_visible(U.low);
+}
+
+static bool lamp_step(uint32_t now)
+{
+    bool changed = false;
+    unsigned go = U.app->phase == SOS_PH_PARTING ? SOS_HOLD_MS : sos_app_go_progress(U.app);
+    int tab = U.app->tab == SOS_TAB_CUSTOM;
+    for (int i = 0; i < 2; i++) {
+        sos_lamp_view_t v;
+        sos_lamp_step(&U.lamp[i], now, &U.marks[i], may_play(i), i == tab ? go : 0, U.app->brightness, &v);
+        if (sos_lamp_same(&v, &U.view[i])) continue;
+        U.view[i] = v;
+        lamp_paint(i);
+        changed = true;
+    }
+    return changed;
+}
+
+static void step_cb(lv_timer_t *t)
 {
     (void)t;
     sos_app_poll(U.app);
-    hold_fill_update();
+    if (!U.app) return;
+    uint32_t now = sos_ui_now();
+    bool moving = false;
+
+    if (sos_move_step(&U.pos)) {
+        strip_put(U.pos.now);
+        moving = true;
+    }
+    moving = sos_panel_step() || moving || U.drag;
+
+    /* GO */
+    unsigned held = sos_app_go_progress(U.app);
+    if (U.app->phase == SOS_PH_PARTING) held = SOS_HOLD_MS;
+    if (held) {
+        U.fill.on = false;
+        if ((int)held != U.fill.now) fill_put((int)held);
+        moving = true;
+        if (held >= TAKE_AT_MS && !sos_stage_taken() && !sos_panel_shown() && sos_app_current_seq(U.app))
+            take_for_the_way(false);
+    } else if (U.app->phase == SOS_PH_PAGE) {
+        if (U.fill.now && !U.fill.on) sos_move_to(&U.fill, 0, SOS_CHARGE_BACK_MS, NULL);
+        if (sos_move_step(&U.fill)) {
+            fill_put(U.fill.now);
+            moving = true;
+        }
+        if (!sos_stage_shown()) sos_stage_drop();       /* let go early */
+    }
+
+    moving = lamp_step(now) || moving || U.lamp[0].touched;
+
+    /* the way to the signal and back */
+    if (U.app->phase == SOS_PH_PARTING || U.app->phase == SOS_PH_RETURN) {
+        bool back = U.app->phase == SOS_PH_RETURN;
+        unsigned ms = back ? SOS_RETURN_MS : SOS_PART_MS, at = LV_MIN(sos_app_phase_ms(U.app), ms);
+        int p = (int)(at * SOS_ONE / ms);
+        if (sos_stage_taken()) {
+            if (back) sos_stage_return(p);
+            else sos_stage_part(p);
+            dock_to(sos_stage_dock(p, back));
+        }
+        moving = true;
+    }
+
+    /* the pictures of the light, one at a time while the page stands */
+    if (!sos_lens_ready(U.lens) && !moving && !U.press && now - U.opened >= LOAD_AFTER_MS) {
+        (void)sos_lens_load(U.lens);
+        lamp_paint(0);
+    }
+
+    if (moving != U.fast) {
+        U.fast = moving;
+        lv_timer_set_period(s_timer, moving ? 1 : TICK_MS);
+        if (U.cfg.every_frame) U.cfg.every_frame(U.cfg.ctx, moving);
+    }
 }
 
 /* ---- construction ------------------------------------------------------- */
 
-static void build_header(void)
+static void build_head(void)
 {
-    lv_obj_t *a = U.area;
-    U.chev = mk_icon(a, &sos_img_chevron_down, SOS_C_GOLD);
-    lv_obj_set_pos(U.chev, SOS_MARGIN - 2, Y_HDR_CY - 12);
-    /* the chevron's touch area is larger than the icon */
-    lv_obj_t *hit = mk_box(a, 0, 0, 120, Y_DIV1);
-    lv_obj_add_flag(hit, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(hit, close_click, LV_EVENT_CLICKED, NULL);
-
-    U.title = mk_label(a, &sos_font_inter_600_28, SOS_C_TEXT);
-    U.dot = mk_box(a, 0, 0, 7, 7);
+    lv_obj_t *h = U.head = sos_box(U.area, 0, 0, SOS_SCREEN_W, Y_HEAD_H);
+    sos_ground(h, SOS_C_BACKGROUND);
+    sos_icon(h, &sos_img_chevron_down, SOS_C_GOLD, 27, 24);
+    U.title = sos_label(h, &sos_font_inter_600_28, SOS_C_TEXT);
+    U.dot = sos_box(h, 0, 0, 7, 7);
+    sos_ground(U.dot, SOS_C_STATUS_DOT);
     lv_obj_set_style_radius(U.dot, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(U.dot, SOS_COL(SOS_C_STATUS_DOT), 0);
-    lv_obj_set_style_bg_opa(U.dot, LV_OPA_COVER, 0);
-    U.st1 = mk_label(a, &sos_font_inter_600_14, SOS_C_TEXT);
-    U.st2 = mk_label(a, &sos_font_inter_400_13, SOS_C_STATUS_DOT);
-    U.div1 = mk_line(a, Y_DIV1);
-}
-
-static void build_tabs(void)
-{
-    lv_obj_t *a = U.area;
+    U.st1 = sos_label(h, &sos_font_inter_600_14, SOS_C_TEXT);
+    U.st2 = sos_label(h, &sos_font_inter_400_13, SOS_C_TEXT_SECOND);
+    rule(h, 72);
     for (int i = 0; i < 2; i++) {
-        U.tab[i] = mk_label(a, &sos_font_inter_600_20, SOS_C_TEXT);
-        lv_obj_add_flag(U.tab[i], LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_add_event_cb(U.tab[i], tab_click, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-        lv_obj_set_ext_click_area(U.tab[i], 30);
+        U.tab[i][0] = sos_label(h, &sos_font_inter_500_20, SOS_C_TEXT_SECOND);
+        U.tab[i][1] = sos_label(h, &sos_font_inter_600_20, SOS_C_TEXT);
+        button(h, i ? 229 : 0, 74, i ? 251 : 229, 50, tab_click, i);
     }
-    U.tab_ul = mk_box(a, 0, Y_TAB_UL, 10, 2);
-    lv_obj_set_style_bg_color(U.tab_ul, SOS_COL(SOS_C_GOLD), 0);
-    lv_obj_set_style_bg_opa(U.tab_ul, LV_OPA_COVER, 0);
+    U.tab_ul = sos_box(h, 0, 121, 10, 2);
+    sos_ground(U.tab_ul, SOS_C_GOLD);
     lv_obj_set_style_radius(U.tab_ul, 1, 0);
+    button(h, 0, 0, 230, 72, close_click, 0);       /* the chevron's touch area is larger than the icon */
 }
 
-static void build_sos_tab(void)
+static void build_sections(void)
 {
-    lv_obj_t *a = U.area;
-    U.lens = lv_image_create(a);
-    lv_image_set_src(U.lens, &sos_img_lens);
-    lv_obj_set_pos(U.lens, (SOS_SCREEN_W - 440) / 2, Y_LENS);
-    lv_obj_remove_flag(U.lens, LV_OBJ_FLAG_CLICKABLE);
-    U.pat_sos = sos_pattern_create(a, CONTENT_W, 24);
-    lv_obj_set_pos(U.pat_sos, SOS_MARGIN, Y_DOTS_CY - 12);
-}
+    U.strip = sos_box(U.area, 0, Y_HEAD_H, SOS_SCREEN_W, MID_H);
+    lv_obj_set_clickable(U.strip, true);
+    lv_obj_add_event_cb(U.strip, strip_touch, LV_EVENT_PRESSED, NULL);
+    lv_obj_add_event_cb(U.strip, strip_touch, LV_EVENT_PRESSING, NULL);
+    lv_obj_add_event_cb(U.strip, strip_touch, LV_EVENT_RELEASED, NULL);
+    lv_obj_add_event_cb(U.strip, strip_touch, LV_EVENT_PRESS_LOST, NULL);
+    lv_obj_add_event_cb(U.strip, strip_touch, LV_EVENT_INDEV_RESET, NULL);      /* another finger took over */
+    for (int i = 0; i < 2; i++) {
+        U.pane[i] = sos_box(U.strip, i * SOS_SCREEN_W, 0, SOS_SCREEN_W, MID_H);
+        sos_ground(U.pane[i], SOS_C_BACKGROUND);
+    }
 
-static void build_custom_tab(void)
-{
-    lv_obj_t *a = U.area;
-    U.card = mk_box(a, SOS_MARGIN, CUSTOM_CARD_Y, CONTENT_W, CUSTOM_CARD_H);
+    U.lens = sos_lens_create(U.pane[0], U.cfg.decode, U.cfg.ctx);
+    lv_obj_set_pos(U.lens, 0, Y_LENS - Y_HEAD_H);
+    U.row_sos = sos_row_create(U.pane[0], 276 + 2 * SOS_ROW_GLOW, ROW_H);
+    lv_obj_set_pos(U.row_sos, (SOS_SCREEN_W - 276) / 2 - SOS_ROW_GLOW, ROW_Y - Y_HEAD_H);
+    sos_row_set_sos(U.row_sos);
+
+    lv_obj_t *p = U.pane[1];
+    U.row_text = sos_row_create(p, SOS_SCREEN_W, TEXT_ROW_H);
+    lv_obj_set_pos(U.row_text, 0, TEXT_ROW_Y - Y_HEAD_H);
+    U.card = sos_box(p, SOS_MARGIN, FIELD_Y - Y_HEAD_H, CONTENT_W, FIELD_H);
+    sos_ground(U.card, SOS_C_SURFACE);
     lv_obj_set_style_radius(U.card, 18, 0);
-    lv_obj_set_style_bg_color(U.card, SOS_COL(SOS_C_SURFACE), 0);
-    lv_obj_set_style_bg_opa(U.card, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(U.card, 1, 0);
     lv_obj_set_style_border_color(U.card, SOS_COL(SOS_C_TILE_BORDER), 0);
 
     U.ta = lv_textarea_create(U.card);
     lv_obj_remove_style_all(U.ta);
-    lv_obj_set_pos(U.ta, 20, 14);
-    lv_obj_set_size(U.ta, CONTENT_W - 40, 62);
+    lv_obj_set_pos(U.ta, 18, 12);
+    lv_obj_set_size(U.ta, 384, 58);
     lv_textarea_set_max_length(U.ta, SOS_TEXT_MAX_CHARS);
     lv_textarea_set_one_line(U.ta, false);
     lv_obj_set_style_text_font(U.ta, &sos_font_inter_400_20, 0);
     lv_obj_set_style_text_color(U.ta, SOS_COL(SOS_C_TEXT), 0);
-    lv_obj_set_style_text_line_space(U.ta, 4, 0);
+    lv_obj_set_style_text_line_space(U.ta, 28 - (int)lv_font_get_line_height(&sos_font_inter_400_20), 0);
+    lv_obj_set_style_pad_top(U.ta, sos_line_top(&sos_font_inter_400_20, 14), 0);
     lv_obj_set_style_text_font(U.ta, &sos_font_inter_400_20, LV_PART_TEXTAREA_PLACEHOLDER);
     lv_obj_set_style_text_color(U.ta, SOS_COL(SOS_C_TEXT_DISABLED), LV_PART_TEXTAREA_PLACEHOLDER);
     lv_obj_set_style_border_side(U.ta, LV_BORDER_SIDE_LEFT, LV_PART_CURSOR);
@@ -328,155 +615,100 @@ static void build_custom_tab(void)
     lv_obj_add_event_cb(U.ta, ta_focus, LV_EVENT_FOCUSED, NULL);
     lv_obj_add_event_cb(U.ta, ta_focus, LV_EVENT_DEFOCUSED, NULL);
 
-    U.counter = mk_label(U.card, &sos_font_inter_500_14, SOS_C_TEXT_DISABLED);
-
-    U.hint = mk_label(a, &sos_font_inter_500_15, SOS_C_WARNING);
-    U.note = mk_label(a, &sos_font_inter_500_15, SOS_C_TEXT_SECOND);
-    U.pat_custom = sos_pattern_create(a, CONTENT_W, CUSTOM_PAT_H);
-    lv_obj_set_pos(U.pat_custom, SOS_MARGIN, CUSTOM_PAT_Y);
+    U.counter = sos_label(U.card, &sos_font_inter_500_14, SOS_C_TEXT_DISABLED);
+    U.hint = sos_label(p, &sos_font_inter_500_15, SOS_C_WARNING);
+    U.note = sos_label(p, &sos_font_inter_500_15, SOS_C_TEXT_SECOND);
 }
 
-static void build_settings(void)
+static void build_low(void)
 {
-    lv_obj_t *a = U.area;
-    U.br_lbl = mk_label(a, &sos_font_inter_500_21, SOS_C_TEXT);
-    U.br_val = mk_label(a, &sos_font_inter_500_21, SOS_C_TEXT);
-    U.ruler = sos_ruler_create(a, 366, 34, SOS_BRIGHTNESS_MIN, ruler_cb, NULL);
-    lv_obj_set_pos(U.ruler, SOS_MARGIN, Y_RULER_CY - 17);
-    U.sun = mk_icon(a, &sos_img_sun, SOS_C_GOLD_TOP);
-    lv_obj_set_pos(U.sun, SOS_SCREEN_W - SOS_MARGIN - 32, Y_RULER_CY - 16);
-    U.div2 = mk_line(a, Y_DIV2);
+    /* places in the part below the lens: Y_LOW is its top */
+    lv_obj_t *l = U.low = sos_box(U.area, 0, Y_LOW, SOS_SCREEN_W, LOW_H);
+    sos_ground(l, SOS_C_BACKGROUND);
+    U.br_lbl = sos_label(l, &sos_font_inter_500_21, SOS_C_TEXT);
+    U.br_val = sos_label(l, &sos_font_inter_500_21, SOS_C_TEXT);
+    sos_ruler_cfg_t rc = { .min = SOS_BRIGHTNESS_MIN, .max = SOS_BRIGHTNESS_MAX, .steps = 50,
+                           .value = ruler_value, .touch = ruler_touch };
+    U.ruler = sos_ruler_create(l, &rc, U.app->brightness);
+    lv_obj_set_pos(U.ruler, SOS_MARGIN, 37);
+    sos_icon(l, &sos_img_sun, SOS_C_GOLD_TOP, SOS_SCREEN_W - 28 - 30, 39);
+    rule(l, 82);
 
-    U.pw_row = mk_box(a, 0, Y_DIV2 + 1, SOS_SCREEN_W, 84);
-    lv_obj_add_flag(U.pw_row, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(U.pw_row, power_click, LV_EVENT_CLICKED, NULL);
-    U.pw_icon = mk_icon(a, &sos_img_leaf, SOS_C_GOLD_TOP);
-    lv_obj_set_pos(U.pw_icon, SOS_MARGIN, Y_PW_TITLE_CY - 16);
-    U.pw_title = mk_label(a, &sos_font_inter_600_21, SOS_C_TEXT);
-    U.pw_line = mk_label(a, &sos_font_inter_400_17, SOS_C_TEXT_SECOND);
-    U.pw_val = mk_label(a, &sos_font_inter_600_20, SOS_C_GOLD_TOP);
-    U.pw_chev = mk_icon(a, &sos_img_chevron_right, SOS_C_GOLD_TOP);
-    lv_obj_set_pos(U.pw_chev, SOS_SCREEN_W - SOS_MARGIN - 20, Y_PW_TITLE_CY - 12);
+    sos_icon(l, &sos_img_leaf, SOS_C_GOLD_TOP, 29, 94);
+    U.pw_title = sos_label(l, &sos_font_inter_600_21, SOS_C_TEXT);
+    U.pw_line = sos_label(l, &sos_font_inter_400_17, SOS_C_TEXT_SECOND);
+    U.pw_val = sos_label(l, &sos_font_inter_600_20, SOS_C_GOLD_TOP);
+    sos_icon(l, &sos_img_chevron_right, SOS_C_GOLD_TOP, SOS_SCREEN_W - 27 - 24, 96);
+    button(l, 0, 83, SOS_SCREEN_W, 66, panel_click, SOS_PANEL_POWER);
 
-    U.hold = mk_label(a, &sos_font_inter_500_28, SOS_C_TEXT);
+    U.hold = sos_label(l, &sos_font_inter_500_28, SOS_C_TEXT);
     lv_label_set_recolor(U.hold, true);
     /* the hold fill: a gold copy of the line, shown from the left up to the
-     * hold's progress (the clip box grows, the text inside stays put) */
-    U.hold_clip = mk_box(a, 0, 0, 0, 0);
-    /* the fill is the rim gold; GO keeps its lighter gold, so the word stays readable */
-    U.hold_fill = mk_label(U.hold_clip, &sos_font_inter_500_28, SOS_C_GOLD);
+     * hold's progress (the clip box grows, the text inside stays put). GO
+     * keeps its lighter gold, so the word stays readable */
+    U.hold_clip = sos_box(l, 0, 0, 0, 0);
+    U.hold_fill = sos_label(U.hold_clip, &sos_font_inter_500_28, SOS_C_GOLD);
     lv_label_set_recolor(U.hold_fill, true);
-    lv_obj_set_pos(U.hold_fill, 0, 0);
-    U.light = mk_label(a, &sos_font_inter_400_18, SOS_C_TEXT_SECOND);
-}
-
-static void build_menu(void)
-{
-    lv_obj_t *a = U.area;
-    U.menu_dim = mk_box(a, 0, 0, SOS_SCREEN_W, SOS_AREA_H);
-    lv_obj_set_style_bg_color(U.menu_dim, lv_color_black(), 0);
-    lv_obj_set_style_bg_opa(U.menu_dim, LV_OPA_70, 0);
-    lv_obj_add_flag(U.menu_dim, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_HIDDEN);
-    lv_obj_add_event_cb(U.menu_dim, menu_dim_click, LV_EVENT_CLICKED, NULL);
-
-    const int row_h = 78, note_h = 26, title_h = 54, pad = 10;
-    const int card_h = pad + title_h + 3 * row_h + note_h + pad;
-    const int card_y = SOS_AREA_H - 26 - card_h;
-    U.menu_card = mk_box(U.menu_dim, SOS_MARGIN - 6, card_y, CONTENT_W + 12, card_h);
-    lv_obj_set_style_radius(U.menu_card, 22, 0);
-    lv_obj_set_style_bg_color(U.menu_card, SOS_COL(0x0F0F11), 0);
-    lv_obj_set_style_bg_opa(U.menu_card, LV_OPA_COVER, 0);
-    /* the frame rule: an open menu has a visible frame */
-    lv_obj_set_style_border_color(U.menu_card, SOS_COL(SOS_C_GOLD), 0);
-    lv_obj_set_style_border_opa(U.menu_card, LV_OPA_50, 0);
-    lv_obj_set_style_border_width(U.menu_card, 1, 0);
-    lv_obj_set_style_clip_corner(U.menu_card, true, 0);
-    lv_obj_add_flag(U.menu_card, LV_OBJ_FLAG_CLICKABLE);
-
-    const int cw = CONTENT_W + 12;
-    U.menu_title = mk_label(U.menu_card, &sos_font_inter_600_20, SOS_C_TEXT);
-    lv_obj_set_pos(U.menu_title, 24, pad + (title_h - lh(&sos_font_inter_600_20)) / 2 + 2);
-
-    int y = pad + title_h;
-    for (int i = 0; i < SOS_PROFILE_COUNT; i++) {
-        int h = row_h + (i == SOS_PROFILE_RESERVE ? note_h : 0);
-        U.menu_row[i] = mk_box(U.menu_card, 0, y, cw - 2, h);
-        lv_obj_add_flag(U.menu_row[i], LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_set_style_border_side(U.menu_row[i], LV_BORDER_SIDE_TOP, 0);
-        lv_obj_set_style_border_width(U.menu_row[i], 1, 0);
-        lv_obj_set_style_border_color(U.menu_row[i], SOS_COL(SOS_C_LINE), 0);
-        lv_obj_set_style_bg_opa(U.menu_row[i], LV_OPA_COVER, 0);
-        lv_obj_add_event_cb(U.menu_row[i], menu_row_click, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-        U.menu_name[i] = mk_label(U.menu_row[i], &sos_font_inter_600_21, SOS_C_TEXT);
-        lv_obj_set_pos(U.menu_name[i], 24, 14);
-        U.menu_line[i] = mk_label(U.menu_row[i], &sos_font_inter_400_17, SOS_C_TEXT_SECOND);
-        lv_obj_set_pos(U.menu_line[i], 24, 14 + lh(&sos_font_inter_600_21) + 3);
-        U.menu_check[i] = mk_icon(U.menu_row[i], &sos_img_check, SOS_C_GOLD_TOP);
-        lv_obj_set_pos(U.menu_check[i], cw - 2 - 24 - 24, 16);
-        y += h;
-    }
-    U.menu_note = mk_label(U.menu_row[SOS_PROFILE_RESERVE], &sos_font_inter_400_15, SOS_C_WARNING);
-    lv_obj_set_pos(U.menu_note, 24, 14 + lh(&sos_font_inter_600_21) + 3 + lh(&sos_font_inter_400_17) + 2);
-}
-
-static lv_timer_t *s_timer;
-
-static void build_flash(lv_obj_t *screen)
-{
-    U.flash = mk_box(screen, 0, 0, SOS_SCREEN_W, SOS_SCREEN_H);
-    lv_obj_set_style_bg_color(U.flash, lv_color_black(), 0);
-    lv_obj_set_style_bg_opa(U.flash, LV_OPA_COVER, 0);
-    lv_obj_add_flag(U.flash, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_HIDDEN);   /* swallows touches: only GO stops */
-
-    U.pill = mk_box(screen, 0, 0, 10, 10);
-    lv_obj_set_style_bg_color(U.pill, lv_color_black(), 0);
-    lv_obj_set_style_bg_opa(U.pill, LV_OPA_80, 0);
-    lv_obj_set_style_radius(U.pill, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_border_color(U.pill, SOS_COL(SOS_C_GOLD), 0);
-    lv_obj_set_style_border_opa(U.pill, LV_OPA_60, 0);
-    lv_obj_set_style_border_width(U.pill, 1, 0);
-    lv_obj_add_flag(U.pill, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_remove_flag(U.pill, LV_OBJ_FLAG_CLICKABLE);
-    U.pill_lbl = mk_label(U.pill, &sos_font_inter_500_20, SOS_C_TEXT);
+    U.end_lbl = sos_label(l, &sos_font_inter_500_18, SOS_C_GOLD_TOP);
+    U.end_chev = sos_icon(l, &sos_img_chevron_small, SOS_C_GOLD_TOP, 0, 0);
+    button(l, 60, 193, SOS_SCREEN_W - 120, 36, panel_click, SOS_PANEL_END);
+    U.light = sos_label(l, &sos_font_inter_400_17, SOS_C_TEXT_SECOND);
 }
 
 void sos_ui_create(lv_obj_t *screen, sos_app_t *app, const sos_ui_cfg_t *cfg)
 {
+    if (s_timer) lv_timer_delete(s_timer);
+    s_timer = NULL;
     memset(&U, 0, sizeof(U));
     U.app = app;
     U.cfg = *cfg;
+    U.lang = -1;
+    U.opened = sos_ui_now();
+    for (int i = 0; i < 2; i++) sos_lamp_init(&U.lamp[i]);
+    sos_marks_of(&U.marks[0], &app->seq_sos);
+
+    sos_tools_set(cfg->tools);
 
     lv_obj_remove_style_all(screen);
-    lv_obj_set_style_bg_color(screen, SOS_COL(SOS_C_BACKGROUND), 0);
-    lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
-    lv_obj_remove_flag(screen, LV_OBJ_FLAG_SCROLLABLE);
+    sos_ground(screen, SOS_C_BACKGROUND);
+    lv_obj_set_scrollable(screen, false);
 
-    U.area = mk_box(screen, 0, 0, SOS_SCREEN_W, SOS_AREA_H);
-    build_header();
-    build_tabs();
-    build_sos_tab();
-    build_custom_tab();
-    build_settings();
-    build_menu();
+    U.area = sos_box(screen, 0, 0, SOS_SCREEN_W, SOS_AREA_H);
+    build_sections();
+    build_head();
+    build_low();
+    sos_stage_src_t src = { .head = U.head, .low = U.low, .lens = U.lens, .row = U.row_sos,
+                            .mid = U.pane[1], .text_row = U.row_text };
+    sos_stage_create(screen, &src);
+    sos_panel_create(screen);
 
 #ifndef SOS_NO_DOCK_MOCK
-    if (cfg->dock_mock) (void)sos_dock_mock_bg(screen);   /* MOCK of the host Dock */
-#endif
-    build_flash(screen);
-#ifndef SOS_NO_DOCK_MOCK
-    if (cfg->dock_mock) {
+    if (cfg->dock_mock) {               /* MOCK of the host's Dock */
         sos_dock_cbs_t cbs = { go_down, go_up, NULL };
+        (void)sos_dock_mock_bg(screen);
         sos_dock_mock_controls(screen, &cbs);
     }
 #endif
+    /* the App's own white and black where the host has no lamp */
+    U.flash = sos_box(screen, 0, 0, SOS_SCREEN_W, SOS_SCREEN_H);
+    sos_ground(U.flash, 0x000000);
+    lv_obj_set_clickable(U.flash, true);
+    lv_obj_set_hidden(U.flash, true);
+    lv_obj_add_event_cb(U.flash, flash_touch, LV_EVENT_PRESSED, NULL);
 
     app->on_light = on_light;
     app->on_change = on_change;
+    app->on_phase = on_phase;
     app->ui_ctx = NULL;
 
-    if (s_timer) lv_timer_delete(s_timer);
-    s_timer = lv_timer_create(timer_cb, 10, NULL);
+    if (app->text[0]) lv_textarea_set_text(U.ta, app->text);        /* the App has kept one */
+    /* the state of rest is there from the first frame on */
+    (void)sos_lens_load(U.lens);
+    if (sos_strength_low(app->brightness) < SOS_ONE) (void)sos_lens_load(U.lens);
     sos_ui_refresh();
+    (void)lamp_step(U.opened);
+    strip_put(app->tab == SOS_TAB_CUSTOM ? SOS_ONE : 0);
+    s_timer = lv_timer_create(step_cb, TICK_MS, NULL);
 }
 
 void sos_ui_destroy(void)
@@ -484,90 +716,89 @@ void sos_ui_destroy(void)
     if (s_timer) lv_timer_delete(s_timer);
     s_timer = NULL;
     if (U.app) {
+        if (U.fast && U.cfg.every_frame) U.cfg.every_frame(U.cfg.ctx, false);
+        dock_to(0);
         U.app->on_light = NULL;
         U.app->on_change = NULL;
+        U.app->on_phase = NULL;
+        sos_panel_destroy();
+        sos_stage_destroy();
     }
+    sos_tools_set(NULL);
     memset(&U, 0, sizeof(U));
 }
 
-bool sos_ui_menu_close(void)
+bool sos_ui_panel_close(void)
 {
-    if (!U.app || !U.menu_is_open) return false;
-    menu_show(false);
-    return true;
+    return U.app && sos_panel_close();
 }
 
-/* the flash overlay and the pill "Tap GO to stop" */
-void sos_ui_signal_screen(bool on)
+bool sos_ui_go_down(void)
 {
-    if (!U.app) return;
-    if (on) {
-        /* a lamp stays white; without one the player's light colours it */
-        if (U.cfg.light) lv_obj_set_style_bg_color(U.flash, lv_color_white(), 0);
-        lv_obj_remove_flag(U.flash, LV_OBJ_FLAG_HIDDEN);
-        lv_label_set_text(U.pill_lbl, tr(SOS_T_STOP_HINT));
-        lv_obj_set_size(U.pill, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-        lv_obj_set_style_pad_hor(U.pill, 22, 0);
-        lv_obj_set_style_pad_ver(U.pill, 11, 0);
-        lv_obj_update_layout(U.pill);
-        lv_obj_set_pos(U.pill, (SOS_SCREEN_W - lv_obj_get_width(U.pill)) / 2,
-                       SOS_AREA_H - 20 - lv_obj_get_height(U.pill));
-        lv_obj_remove_flag(U.pill, LV_OBJ_FLAG_HIDDEN);
-    } else {
-        lv_obj_add_flag(U.flash, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(U.pill, LV_OBJ_FLAG_HIDDEN);
+    if (sos_panel_shown()) {
+        sos_panel_close();
+        return false;
     }
+    sos_app_go_down(U.app);
+    return true;
 }
 
 /* ---- refresh ------------------------------------------------------------ */
 
-static void refresh_header(void)
+static void refresh_language(void)
 {
-    lv_label_set_text(U.title, tr(SOS_T_TITLE));
-    at_left(U.title, 62, Y_HDR_CY);
-    lv_label_set_text(U.st1, tr(SOS_T_READY));
-    lv_label_set_text(U.st2, tr(SOS_T_NO_INTERNET));
-    lv_obj_update_layout(U.st1);
-    at_right(U.st1, SOS_SCREEN_W - SOS_MARGIN, Y_HDR_CY - 11);
-    at_right(U.st2, SOS_SCREEN_W - SOS_MARGIN, Y_HDR_CY + 11);
-    lv_obj_set_pos(U.dot, lv_obj_get_x(U.st1) - 14, Y_HDR_CY - 11 - 3);
-}
-
-static void refresh_tabs(void)
-{
-    static const int cx[2] = { 126, 332 };
-    static const sos_text_id_t ids[2] = { SOS_T_TAB_SOS, SOS_T_TAB_CUSTOM };
+    if (U.lang == (int)U.app->lang) return;
+    U.lang = (int)U.app->lang;
+    sos_text_set(U.title, sos_ui_tr(SOS_T_TITLE));
+    sos_at_left(U.title, 62, 39);
+    sos_text_set(U.st1, sos_ui_tr(SOS_T_READY));
+    sos_text_set(U.st2, sos_ui_tr(SOS_T_NO_INTERNET));
+    sos_at_right(U.st1, SOS_SCREEN_W - SOS_MARGIN, 28);
+    sos_at_right(U.st2, SOS_SCREEN_W - SOS_MARGIN, 50);
+    lv_obj_set_pos(U.dot, SOS_SCREEN_W - SOS_MARGIN - sos_text_w(U.st1) - 14, 25);
     for (int i = 0; i < 2; i++) {
-        bool act = (U.app->tab == (i ? SOS_TAB_CUSTOM : SOS_TAB_SOS));
-        lv_label_set_text(U.tab[i], tr(ids[i]));
-        lv_obj_set_style_text_font(U.tab[i], act ? &sos_font_inter_600_20 : &sos_font_inter_500_20, 0);
-        lv_obj_set_style_text_color(U.tab[i], SOS_COL(act ? SOS_C_TEXT : SOS_C_TEXT_SECOND), 0);
-        at_center(U.tab[i], cx[i], Y_TAB_CY);
-        if (act) {
-            int w = lv_obj_get_width(U.tab[i]) + 28;
-            lv_obj_set_width(U.tab_ul, w);
-            lv_obj_set_x(U.tab_ul, cx[i] - w / 2);
+        for (int k = 0; k < 2; k++) {
+            sos_text_set(U.tab[i][k], sos_ui_tr(k_tab_text[i]));
+            lv_obj_set_pos(U.tab[i][k], (k_tab_cx[i] - sos_text_w(U.tab[i][k]) + 1) / 2,
+                           sos_line_top(&sos_font_inter_600_20, 99));
         }
+        U.tab_w[i] = sos_text_w(U.tab[i][1]) + 28;
     }
+    strip_put(U.pos.now);
+
+    lv_textarea_set_placeholder_text(U.ta, sos_ui_tr(SOS_T_CUSTOM_PLACEHOLDER));
+    sos_text_set(U.br_lbl, sos_ui_tr(SOS_T_BRIGHTNESS));
+    sos_at_left(U.br_lbl, SOS_MARGIN, 22);
+    sos_text_set(U.pw_title, sos_ui_tr(SOS_T_POWER_PROFILE));
+    sos_at_left(U.pw_title, 68, 108);
+
+    char buf[128];
+    hold_text(buf, sizeof buf);
+    sos_text_set(U.hold, buf);
+    sos_text_set(U.hold_fill, buf);
+    U.hold_tw = sos_text_w(U.hold);
+    int h = (int)lv_font_get_line_height(&sos_font_inter_500_28);
+    sos_at_center(U.hold, SOS_SCREEN_W / 2, 178);
+    lv_obj_set_pos(U.hold_clip, lv_obj_get_style_x(U.hold, 0), sos_line_top(&sos_font_inter_500_28, 178));
+    lv_obj_set_height(U.hold_clip, h);
+    fill_put(U.fill.now);
+    sos_text_set(U.light, sos_ui_tr(SOS_T_LIGHT_ONLY));
+    sos_at_center(U.light, SOS_SCREEN_W / 2, 235);
 }
 
 static void refresh_custom(void)
 {
     sos_app_t *app = U.app;
-    lv_textarea_set_placeholder_text(U.ta, tr(SOS_T_CUSTOM_PLACEHOLDER));
     char cnt[16];
     snprintf(cnt, sizeof cnt, "%u/%u", (unsigned)app->text_chars, (unsigned)SOS_TEXT_MAX_CHARS);
-    lv_label_set_text(U.counter, cnt);
-    lv_obj_update_layout(U.counter);
-    lv_obj_set_pos(U.counter, CONTENT_W - 20 - lv_obj_get_width(U.counter), CUSTOM_CARD_H - 34);
+    if (sos_text_set(U.counter, cnt)) sos_at_right(U.counter, CONTENT_W - 20, FIELD_H - 21);
 
     /* the refused-character hint names the character: "!" has no Morse code */
     char hint[96];
-    sos_fmt(hint, sizeof hint, tr(SOS_T_REFUSED_CHAR), app->refused_ch, NULL);
-    lv_label_set_text(U.hint, hint);
-    at_left(U.hint, SOS_MARGIN + 4, CUSTOM_HINT_CY);
-    if (app->hint_refused) lv_obj_remove_flag(U.hint, LV_OBJ_FLAG_HIDDEN);
-    else lv_obj_add_flag(U.hint, LV_OBJ_FLAG_HIDDEN);
+    sos_fmt(hint, sizeof hint, sos_ui_tr(SOS_T_REFUSED_CHAR), app->refused_ch, NULL);
+    sos_text_set(U.hint, hint);
+    sos_at_left(U.hint, SOS_MARGIN + 4, HINT_CY - Y_HEAD_H);
+    sos_show(U.hint, app->hint_refused);
 
     /* the note under the field for a transliterated letter: "ä is sent as AE"
      * (up to two letters named; the hint, when it is up, takes the place) */
@@ -581,119 +812,62 @@ static void refresh_custom(void)
         if (c < 0x800) { ch[o++] = (char)(0xC0 | (c >> 6)); ch[o++] = (char)(0x80 | (c & 0x3F)); }
         else { ch[o++] = (char)(0xE0 | (c >> 12)); ch[o++] = (char)(0x80 | ((c >> 6) & 0x3F)); ch[o++] = (char)(0x80 | (c & 0x3F)); }
         char one[64];
-        sos_fmt(one, sizeof one, tr(SOS_T_TRANSLIT_NOTE), ch, sos_translit(c));
+        sos_fmt(one, sizeof one, sos_ui_tr(SOS_T_TRANSLIT_NOTE), ch, sos_translit(c));
         if (i) strncat(note, "  \xC2\xB7  ", sizeof note - strlen(note) - 1);
         strncat(note, one, sizeof note - strlen(note) - 1);
     }
     if (nc > 2) strncat(note, " \xE2\x80\xA6", sizeof note - strlen(note) - 1);
-    lv_label_set_text(U.note, note);
-    at_left(U.note, SOS_MARGIN + 4, CUSTOM_HINT_CY);
-    if (nc && !app->hint_refused) lv_obj_remove_flag(U.note, LV_OBJ_FLAG_HIDDEN);
-    else lv_obj_add_flag(U.note, LV_OBJ_FLAG_HIDDEN);
+    sos_text_set(U.note, note);
+    sos_at_left(U.note, SOS_MARGIN + 4, HINT_CY - Y_HEAD_H);
+    sos_show(U.note, nc && !app->hint_refused);
 
     /* a hold on an empty text: the field's frame turns amber */
-    bool warn = app->start_refused_empty;
-    lv_obj_set_style_border_color(U.card,
-        SOS_COL(warn ? SOS_C_WARNING : (lv_obj_has_state(U.ta, LV_STATE_FOCUSED) ? SOS_C_GOLD : SOS_C_TILE_BORDER)), 0);
-
-    sos_pattern_set(U.pat_custom, sos_app_current_seq(app), 0);
+    lv_obj_set_style_border_color(U.card, SOS_COL(app->start_refused_empty ? SOS_C_WARNING :
+        lv_obj_has_state(U.ta, LV_STATE_FOCUSED) ? SOS_C_GOLD : SOS_C_TILE_BORDER), 0);
 }
 
-static void refresh_settings(void)
+static void refresh_low(void)
 {
     sos_app_t *app = U.app;
-    lv_label_set_text(U.br_lbl, tr(SOS_T_BRIGHTNESS));
-    at_left(U.br_lbl, SOS_MARGIN, Y_BR_CY);
-    char v[8];
+    char v[96], min[8];
     snprintf(v, sizeof v, "%u%%", (unsigned)app->brightness);
-    lv_label_set_text(U.br_val, v);
-    at_right(U.br_val, SOS_SCREEN_W - SOS_MARGIN, Y_BR_CY);
+    if (sos_text_set(U.br_val, v)) sos_at_right(U.br_val, SOS_SCREEN_W - SOS_MARGIN, 22);
     sos_ruler_set(U.ruler, app->brightness);
 
-    sos_profile_t p = app->profile;
-    lv_label_set_text(U.pw_title, tr(SOS_T_POWER_PROFILE));
-    at_left(U.pw_title, 68, Y_PW_TITLE_CY);
-    lv_label_set_text(U.pw_line, tr(k_profile_line[p]));
-    at_left(U.pw_line, 68, Y_PW_LINE_CY);
-    lv_label_set_text(U.pw_val, tr(k_profile_name[p]));
-    at_right(U.pw_val, SOS_SCREEN_W - SOS_MARGIN - 28, Y_PW_TITLE_CY);
+    if (sos_text_set(U.pw_line, sos_ui_tr(k_profile_line[app->profile]))) sos_at_left(U.pw_line, 68, 133);
+    if (sos_text_set(U.pw_val, sos_ui_tr(k_profile_name[app->profile]))) sos_at_right(U.pw_val, SOS_SCREEN_W - 56, 108);
 
-    set_hold_text(U.hold, tr(SOS_T_HOLD_GO));
-    lv_obj_set_width(U.hold, SOS_SCREEN_W);
-    lv_obj_set_style_text_align(U.hold, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_pos(U.hold, 0, Y_HOLD_CY - lh(&sos_font_inter_500_28) / 2);
-    set_hold_text(U.hold_fill, tr(SOS_T_HOLD_GO));
-    lv_obj_update_layout(U.hold_fill);
-    U.hold_tw = lv_obj_get_width(U.hold_fill);
-    lv_obj_set_pos(U.hold_clip, (SOS_SCREEN_W - U.hold_tw) / 2, Y_HOLD_CY - lh(&sos_font_inter_500_28) / 2);
-    lv_obj_set_height(U.hold_clip, lh(&sos_font_inter_500_28));
-    hold_fill_update();
-    lv_label_set_text(U.light, tr(SOS_T_LIGHT_ONLY));
-    lv_obj_set_width(U.light, SOS_SCREEN_W);
-    lv_obj_set_style_text_align(U.light, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_pos(U.light, 0, Y_LIGHT_CY - lh(&sos_font_inter_400_18) / 2);
-}
-
-static void refresh_menu(void)
-{
-    lv_label_set_text(U.menu_title, tr(SOS_T_POWER_PROFILE));
-    for (int i = 0; i < SOS_PROFILE_COUNT; i++) {
-        bool cur = (U.app->profile == (sos_profile_t)i);
-        lv_label_set_text(U.menu_name[i], tr(k_profile_name[i]));
-        lv_label_set_text(U.menu_line[i], tr(k_profile_line[i]));
-        lv_obj_set_style_text_color(U.menu_name[i], SOS_COL(cur ? SOS_C_GOLD_TOP : SOS_C_TEXT), 0);
-        lv_obj_set_style_bg_color(U.menu_row[i], SOS_COL(cur ? SOS_C_ROW_SELECTED : 0x0F0F11), 0);
-        if (cur) lv_obj_remove_flag(U.menu_check[i], LV_OBJ_FLAG_HIDDEN);
-        else lv_obj_add_flag(U.menu_check[i], LV_OBJ_FLAG_HIDDEN);
+    unsigned m = sos_app_lock_minutes(app);
+    bool three = app->end_taps == 3;
+    snprintf(min, sizeof min, "%u", m);
+    sos_fmt(v, sizeof v, sos_ui_tr(m ? (three ? SOS_T_END_LINE_TRIPLE_AFTER : SOS_T_END_LINE_DOUBLE_AFTER)
+                                     : (three ? SOS_T_END_LINE_TRIPLE : SOS_T_END_LINE_DOUBLE)), min, NULL);
+    if (sos_text_set(U.end_lbl, v)) {
+        int w = sos_text_w(U.end_lbl), x = (SOS_SCREEN_W - w - 24) / 2;
+        sos_at_left(U.end_lbl, x, 209);
+        lv_obj_set_pos(U.end_chev, x + w + 4, 199);
     }
-    lv_label_set_text(U.menu_note, tr(SOS_T_RESERVE_OFFLINE_NOTE));
 }
 
 void sos_ui_refresh(void)
 {
     if (!U.app) return;
-    sos_app_t *app = U.app;
-    bool custom = app->tab == SOS_TAB_CUSTOM;
-
-    refresh_header();
-    refresh_tabs();
-    refresh_settings();
-    refresh_menu();
+    refresh_language();
+    refresh_low();
     refresh_custom();
-
-    if (custom) {
-        lv_obj_add_flag(U.lens, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(U.pat_sos, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_remove_flag(U.card, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_remove_flag(U.pat_custom, LV_OBJ_FLAG_HIDDEN);
-    } else {
-        lv_obj_remove_flag(U.lens, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_remove_flag(U.pat_sos, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(U.card, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(U.hint, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(U.note, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(U.pat_custom, LV_OBJ_FLAG_HIDDEN);
-        sos_pattern_set(U.pat_sos, &app->seq_sos, 11);
-    }
-
-    /* the signalling screen: the whole screen flashes, only GO stops */
-    bool sig = sos_player_state(&app->player) == SOS_ST_SIGNALLING;
-    sos_ui_signal_screen(sig);
+    sos_panel_refresh();
 }
 
-/* ---- for the PC scenario ------------------------------------------------ */
+/* ---- for the host and the PC scenario ------------------------------------- */
 
 lv_obj_t *sos_ui_textarea(void) { return U.ta; }
-bool sos_ui_menu_open(void) { return U.menu_is_open; }
-bool sos_ui_flash_visible(void) { return !lv_obj_has_flag(U.flash, LV_OBJ_FLAG_HIDDEN); }
+int sos_ui_panel(void) { return sos_panel_which(); }
+bool sos_ui_moving(void) { return U.fast; }
+bool sos_ui_flash_visible(void) { return !lv_obj_is_hidden(U.flash); }
 bool sos_ui_flash_is_white(void) { return U.flash_white; }
 /* how much of the hold line is filled, 0..1000 (of its text width) */
-int sos_ui_hold_fill_permille(void)
-{
-    return U.hold_tw ? lv_obj_get_width(U.hold_clip) * 1000 / U.hold_tw : 0;
-}
-
-bool sos_ui_translit_note_visible(void) { return !lv_obj_has_flag(U.note, LV_OBJ_FLAG_HIDDEN); }
-
-int sos_ui_pattern_rows(void) { return sos_pattern_rows(U.pat_custom); }
-int sos_ui_pattern_unit(void) { return sos_pattern_unit(U.pat_custom); }
+int sos_ui_hold_fill_permille(void) { return U.fill.now * 1000 / (int)SOS_HOLD_MS; }
+bool sos_ui_translit_note_visible(void) { return !lv_obj_is_hidden(U.note); }
+int sos_ui_section_permille(void) { return U.pos.now * 1000 / SOS_ONE; }
+lv_obj_t *sos_ui_text_row(void) { return U.row_text; }
+const sos_lamp_view_t *sos_ui_lamp(int section) { return &U.view[section != 0]; }

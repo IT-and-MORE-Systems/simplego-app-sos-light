@@ -3,7 +3,8 @@
  *
  * The App controller: everything the screen needs, without any drawing.
  * Tabs, the custom text and its input filter, brightness, power profile,
- * the GO gestures (hold starts, tap stops) and the stop paths.
+ * how the signal ends, GO (a hold starts), the taps that end the signal and
+ * the other stop paths.
  */
 #ifndef SOS_APP_H
 #define SOS_APP_H
@@ -15,7 +16,29 @@
 extern "C" {
 #endif
 
-#define SOS_HOLD_MS 1000u     /* hold GO this long to start the signal */
+#define SOS_HOLD_MS     1000u   /* hold GO this long to start the signal */
+#define SOS_PART_MS     560u    /* then the page parts */
+#define SOS_DARK_MS     400u    /* then it is dark, then the first flash */
+#define SOS_RETURN_MS   760u    /* after the signal the page comes back */
+
+/* The end of the signal: two or three taps anywhere on the screen, each at
+ * most SOS_TAP_GAP_MS after the one before. For a chosen time from the first
+ * flash on no touch does anything. */
+#define SOS_TAP_GAP_MS      450u
+#define SOS_TAPS_DEFAULT    2
+#define SOS_LOCK_OFF        0       /* end_lock in minutes: 0, 1, 5, 15, or ... */
+#define SOS_LOCK_OWN        255     /* ... the user's own minutes, end_own_min */
+#define SOS_OWN_MIN         1
+#define SOS_OWN_MAX         120
+#define SOS_OWN_DEFAULT     25
+
+/* where the page is on its way to the signal and back */
+typedef enum {
+    SOS_PH_PAGE = 0,
+    SOS_PH_PARTING,         /* SOS_PART_MS: the page parts */
+    SOS_PH_SIGNAL,          /* the lamp: dark for SOS_DARK_MS, then the signal */
+    SOS_PH_RETURN           /* SOS_RETURN_MS: the page comes back */
+} sos_phase_t;
 
 typedef enum { SOS_TAB_SOS = 0, SOS_TAB_CUSTOM } sos_tab_t;
 
@@ -41,6 +64,19 @@ typedef struct {
     sos_seq_t      seq_custom;
     bool           custom_valid;      /* seq_custom holds a sendable text    */
 
+    /* how the signal ends */
+    uint8_t        end_taps;          /* 2 or 3 */
+    uint8_t        end_lock;          /* SOS_LOCK_OFF, 1, 5, 15 or SOS_LOCK_OWN */
+    uint8_t        end_own_min;       /* SOS_OWN_MIN..SOS_OWN_MAX */
+
+    sos_phase_t    phase;
+    uint32_t       phase_ms;          /* when it began */
+    bool           flashed;           /* the first flash was there ... */
+    uint32_t       first_ms;          /* ... at this time */
+    bool           lock_over;         /* the lock time has run out */
+    uint8_t        taps;              /* taps counted so far, and the last one's time */
+    uint32_t       tap_ms;
+
     /* GO gesture */
     bool           go_down;
     bool           go_fired;          /* this press already started the signal */
@@ -52,6 +88,7 @@ typedef struct {
     /* the UI hooks (all optional) */
     void (*on_light)(void *ctx, bool on, uint32_t t_ms);
     void (*on_change)(void *ctx);
+    void (*on_phase)(void *ctx, sos_phase_t phase);     /* a new phase begins now */
     void *ui_ctx;
 } sos_app_t;
 
@@ -72,6 +109,10 @@ void sos_app_set_tab(sos_app_t *a, sos_tab_t tab);
 void sos_app_set_profile(sos_app_t *a, sos_profile_t p);
 void sos_app_set_brightness(sos_app_t *a, int percent);
 void sos_app_set_lang(sos_app_t *a, sos_lang_t l);
+/* how the signal ends; values that do not exist change nothing */
+bool sos_end_valid(int taps, int lock, int own_min);
+void sos_app_set_end(sos_app_t *a, int taps, int lock, int own_min);
+unsigned sos_app_lock_minutes(const sos_app_t *a);      /* 0: none */
 
 /* The text field. sos_app_filter_insert is the input filter: call it with
  * the text that is about to be inserted and the characters already in the
@@ -84,12 +125,15 @@ sos_text_status_t sos_app_set_text(sos_app_t *a, const char *text);
 /* The sequence that GO would send now (SOS tab or custom tab), or NULL. */
 const sos_seq_t *sos_app_current_seq(const sos_app_t *a);
 
-/* GO */
+/* GO: a hold starts the signal; during it GO does nothing */
 void sos_app_go_down(sos_app_t *a);
 void sos_app_go_up(sos_app_t *a);
 unsigned sos_app_go_progress(const sos_app_t *a);   /* 0..1000 while holding */
 
-/* the stop paths other than GO's tap */
+/* a touch anywhere on the screen while it signals, at t_ms of the clock */
+void sos_app_touch(sos_app_t *a, uint32_t t_ms);
+
+/* the stop paths other than the taps */
 void sos_app_on_close(sos_app_t *a);
 void sos_app_on_lock(sos_app_t *a);
 void sos_app_on_error(sos_app_t *a);
@@ -98,6 +142,9 @@ void sos_app_on_error(sos_app_t *a);
 void sos_app_poll(sos_app_t *a);
 
 bool sos_app_signalling(const sos_app_t *a);   /* signalling or stopping */
+/* on the way to the signal, in it, or on the way back: the page takes no input */
+bool sos_app_busy(const sos_app_t *a);
+unsigned sos_app_phase_ms(const sos_app_t *a);  /* ms since the phase began */
 
 #ifdef __cplusplus
 }

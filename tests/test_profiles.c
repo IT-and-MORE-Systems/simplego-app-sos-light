@@ -42,12 +42,21 @@ static void tick(fix_t *f, uint32_t ms)
     for (uint32_t i = 0; i < ms; i++) { f->clk.t++; sos_app_poll(&f->app); }
 }
 
-/* hold GO until the signal starts, then let the finger go */
+/* hold GO, let it go, and wait for the first flash */
 static void hold_start(fix_t *f)
 {
     sos_app_go_down(&f->app);
     tick(f, SOS_HOLD_MS + 20);
     sos_app_go_up(&f->app);
+    tick(f, SOS_PART_MS + SOS_DARK_MS);
+}
+
+/* two taps on the screen, and the page is back */
+static void end_taps(fix_t *f)
+{
+    sos_app_touch(&f->app, f->clk.t);
+    tick(f, 150);
+    sos_app_touch(&f->app, f->clk.t);
 }
 
 static const char *call_names(const fake_host_t *h, char *buf, size_t cap)
@@ -86,12 +95,10 @@ static void profile_case(sos_profile_t p, const char *name, const char *want_req
     snprintf(nm, sizeof nm, "%s: automatic lock held back while signalling", name);
     ROW_BOOL(nm, true, f.host.auto_lock_held);
 
-    /* tap GO */
-    sos_app_go_down(&f.app);
-    sos_app_go_up(&f.app);
-    snprintf(nm, sizeof nm, "%s: after tap on GO: idle", name);
+    end_taps(&f);
+    snprintf(nm, sizeof nm, "%s: after the double tap: idle", name);
     ROW_BOOL(nm, false, sos_app_signalling(&f.app));
-    snprintf(nm, sizeof nm, "%s: after tap on GO: everything restored", name);
+    snprintf(nm, sizeof nm, "%s: after the double tap: everything restored", name);
     ROW_BOOL(nm, true, fake_host_pristine(&f.host) && f.host.backlight == 55);
     snprintf(nm, sizeof nm, "%s: the App asked for the restore once", name);
     ROW_INT(nm, 1, f.host.restore_calls);
@@ -112,7 +119,7 @@ static void path_case(path_t path, const char *name, sos_profile_t prof)
     tick(&f, 1234);
     CHECK(sos_app_signalling(&f.app));
     switch (path) {
-    case P_TAP:   sos_app_go_down(&f.app); sos_app_go_up(&f.app); break;
+    case P_TAP:   end_taps(&f); break;
     case P_CLOSE: sos_app_on_close(&f.app); break;
     case P_LOCK:  sos_app_on_lock(&f.app); break;
     case P_ERROR: sos_app_on_error(&f.app); break;
@@ -141,7 +148,7 @@ void test_profiles(void)
 
     test_group("restore on every stop path");
     for (int prof = 0; prof < SOS_PROFILE_COUNT; prof++) {
-        path_case(P_TAP,   "tap on GO", (sos_profile_t)prof);
+        path_case(P_TAP,   "double tap", (sos_profile_t)prof);
         path_case(P_CLOSE, "App closed", (sos_profile_t)prof);
         path_case(P_LOCK,  "lock", (sos_profile_t)prof);
         path_case(P_ERROR, "error", (sos_profile_t)prof);
@@ -176,7 +183,7 @@ void test_profiles(void)
         ROW_BOOL("Wi-Fi pause refused: flagged as degraded", true, f.app.player.power_degraded);
         ROW_STR("Wi-Fi pause refused: other requests still made",
                 "awake,backlight,background,wifi,bt", call_names(&f.host, buf, sizeof buf));
-        sos_app_go_down(&f.app); sos_app_go_up(&f.app);
+        end_taps(&f);
         ROW_BOOL("Wi-Fi pause refused: stop restores the rest", true,
                  fake_host_pristine(&f.host) && f.host.backlight == 60);
 
@@ -244,7 +251,8 @@ void test_brightness(void)
     sos_app_set_brightness(&f.app, 10);
     hold_start(&f);
     ROW_INT("backlight while signalling at 10 %", 10, f.host.backlight);
-    sos_app_go_down(&f.app); sos_app_go_up(&f.app);
+    end_taps(&f);
+    tick(&f, SOS_RETURN_MS);
     ROW_INT("previous level 47 % is back at 10 % setting", 47, f.host.backlight);
 
     sos_app_set_brightness(&f.app, 100);

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only
  * Copyright (c) 2026 IT and More Systems (SimpleGo)
  *
- * Every text, English and German, against the briefing's text table.
+ * Every text, English and German, against the text table.
  */
 #include "tests.h"
 #include "test_util.h"
@@ -48,12 +48,11 @@ void test_i18n(void)
         n++;
     }
     fclose(f);
-    ROW_INT("texts in the briefing table", 18, n);
+    ROW_INT("texts in the table", SOS_T_COUNT, n);
     int empty = 0;
     for (int i = 0; i < SOS_T_COUNT; i++) {
         if (!sos_tr(SOS_LANG_EN, (sos_text_id_t)i)[0]) empty++;
         if (!sos_tr(SOS_LANG_DE, (sos_text_id_t)i)[0]) empty++;
     }
     ROW_INT("no empty text in either language", 0, empty);
-    ROW_INT("texts in the build: the 18 of the briefing and 2 additions", 20, SOS_T_COUNT);
 }

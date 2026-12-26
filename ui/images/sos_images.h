@@ -5,14 +5,26 @@
 
 #include "lvgl.h"
 
-LV_IMAGE_DECLARE(sos_img_lens); /* 440 x 280 */
+/* the lens: dark, rest, mid, lit, max */
+#define SOS_LENS_STATES 5
+#define SOS_LENS_W 480
+#define SOS_LENS_H 286
+#define SOS_LENS_KEPT 67024    /* pixels of one state inside the spans */
+typedef struct {
+    const uint8_t *data;
+    uint32_t size;
+} sos_jpeg_t;
+extern const sos_jpeg_t sos_lens_jpeg[SOS_LENS_STATES];
+extern const uint16_t sos_lens_span[SOS_LENS_H][2];
+
 LV_IMAGE_DECLARE(sos_img_bell); /* 32 x 32 */
 LV_IMAGE_DECLARE(sos_img_check); /* 24 x 24 */
-LV_IMAGE_DECLARE(sos_img_chevron_down); /* 24 x 24 */
+LV_IMAGE_DECLARE(sos_img_chevron_down); /* 26 x 26 */
 LV_IMAGE_DECLARE(sos_img_chevron_right); /* 24 x 24 */
-LV_IMAGE_DECLARE(sos_img_leaf); /* 32 x 32 */
+LV_IMAGE_DECLARE(sos_img_chevron_small); /* 20 x 20 */
+LV_IMAGE_DECLARE(sos_img_leaf); /* 30 x 30 */
 LV_IMAGE_DECLARE(sos_img_moon); /* 32 x 32 */
-LV_IMAGE_DECLARE(sos_img_sun); /* 32 x 32 */
+LV_IMAGE_DECLARE(sos_img_sun); /* 30 x 30 */
 LV_IMAGE_DECLARE(sos_img_dock_sky); /* 480 x 92 */
 LV_IMAGE_DECLARE(sos_img_dock_go); /* 114 x 114 */
 LV_IMAGE_DECLARE(sos_img_dock_chev_l); /* 22 x 30 */

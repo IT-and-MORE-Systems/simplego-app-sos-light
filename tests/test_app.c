@@ -33,6 +33,22 @@ static void tick(fix_t *f, uint32_t ms)
     for (uint32_t i = 0; i < ms; i++) { f->clk.t++; sos_app_poll(&f->app); }
 }
 
+/* hold GO, let it go, and wait for the first flash */
+static void hold_start(fix_t *f)
+{
+    sos_app_go_down(&f->app);
+    tick(f, SOS_HOLD_MS + 10);
+    sos_app_go_up(&f->app);
+    tick(f, SOS_PART_MS + SOS_DARK_MS);
+}
+
+static void end_taps(fix_t *f)
+{
+    sos_app_touch(&f->app, f->clk.t);
+    tick(f, 150);
+    sos_app_touch(&f->app, f->clk.t);
+}
+
 void test_app(void)
 {
     test_group("GO gestures");
@@ -52,44 +68,78 @@ void test_app(void)
     ROW_INT("progress after letting go", 0, sos_app_go_progress(&f.app));
     ROW_BOOL("letting go early does not start", false, sos_app_signalling(&f.app));
 
+    /* GO held for a second: the page parts, it is dark, then the first flash */
     sos_app_go_down(&f.app);
     tick(&f, SOS_HOLD_MS - 1);
-    ROW_BOOL("999 ms: not started", false, sos_app_signalling(&f.app));
+    ROW_INT("999 ms: still the page", SOS_PH_PAGE, f.app.phase);
     tick(&f, 1);
-    ROW_BOOL("1000 ms: started", true, sos_app_signalling(&f.app));
+    ROW_INT("1000 ms: the page parts", SOS_PH_PARTING, f.app.phase);
+    ROW_BOOL("parting: no signal yet", false, sos_app_signalling(&f.app));
+    ROW_INT("parting: the host was not asked for anything", 0, f.host.n_log);
     ROW_INT("progress is 0 once fired", 0, sos_app_go_progress(&f.app));
-    ROW_BOOL("the light is on", true, sos_player_level(&f.app.player));
+    tick(&f, SOS_PART_MS - 1);
+    ROW_INT("559 ms later: still parting", SOS_PH_PARTING, f.app.phase);
+    tick(&f, 1);
+    ROW_INT("560 ms later: the lamp", SOS_PH_SIGNAL, f.app.phase);
+    ROW_BOOL("the lamp is dark first", false, sos_player_level(&f.app.player));
+    {
+        uint32_t at = 0;
+        bool on = false;
+        ROW_BOOL("the first flash is told ahead", true, sos_player_next_edge(&f.app.player, &at, &on) && on);
+        ROW_INT("the first flash comes 400 ms after the parting", 400, (long long)(at - f.clk.t));
+    }
+    tick(&f, SOS_DARK_MS - 1);
+    ROW_BOOL("399 ms: dark", false, sos_player_level(&f.app.player));
+    tick(&f, 1);
+    ROW_BOOL("400 ms: the light is on", true, sos_player_level(&f.app.player));
 
-    /* the finger that started the signal must not stop it when it lifts */
+    /* GO does nothing while it signals */
     sos_app_go_up(&f.app);
     ROW_BOOL("lifting the finger that started it does not stop it", true, sos_app_signalling(&f.app));
     tick(&f, 3000);
-    ROW_BOOL("still signalling 3 s later", true, sos_app_signalling(&f.app));
+    sos_app_go_down(&f.app); tick(&f, 40); sos_app_go_up(&f.app);
+    ROW_BOOL("a tap on GO does not stop it", true, sos_app_signalling(&f.app));
+    sos_app_go_down(&f.app); tick(&f, 3000); sos_app_go_up(&f.app);
+    ROW_BOOL("a hold on GO does not stop it", true, sos_app_signalling(&f.app));
 
-    /* a tap stops */
-    sos_app_go_down(&f.app);
-    ROW_BOOL("a tap on GO stops it (on touch down)", false, sos_app_signalling(&f.app));
+    /* the double tap ends it, the page comes back */
+    sos_app_touch(&f.app, f.clk.t);
+    ROW_BOOL("one touch does not stop it", true, sos_app_signalling(&f.app));
+    tick(&f, 200);
+    sos_app_touch(&f.app, f.clk.t);
+    ROW_BOOL("the second touch ends it (on touch down)", false, sos_app_signalling(&f.app));
     ROW_BOOL("light is off", false, sos_player_level(&f.app.player));
-    sos_app_go_up(&f.app);
+    ROW_INT("the page comes back", SOS_PH_RETURN, f.app.phase);
+    sos_app_go_down(&f.app); tick(&f, SOS_RETURN_MS - 1);
+    ROW_INT("759 ms later: still on the way back", SOS_PH_RETURN, f.app.phase);
+    tick(&f, 1);
+    ROW_INT("760 ms later: the page", SOS_PH_PAGE, f.app.phase);
     tick(&f, 2000);
-    ROW_BOOL("lifting after the stop does not restart", false, sos_app_signalling(&f.app));
-
-    /* a long press on GO while signalling also only stops */
-    sos_app_go_down(&f.app); tick(&f, SOS_HOLD_MS + 10); sos_app_go_up(&f.app);
-    ROW_BOOL("started again", true, sos_app_signalling(&f.app));
-    sos_app_go_down(&f.app); tick(&f, 3000);
-    ROW_BOOL("holding GO while signalling stops and does not restart", false, sos_app_signalling(&f.app));
+    ROW_BOOL("a press of GO that began on the way back does not start", false, sos_app_busy(&f.app));
     sos_app_go_up(&f.app);
+
+    /* a lock while the page parts: no signal comes after it */
+    sos_app_go_down(&f.app); tick(&f, SOS_HOLD_MS + 100); sos_app_go_up(&f.app);
+    ROW_INT("parting again", SOS_PH_PARTING, f.app.phase);
+    sos_app_on_lock(&f.app);
+    tick(&f, 3000);
+    ROW_BOOL("a lock while the page parts: no signal", false, sos_app_busy(&f.app));
+    ROW_INT("and the host was asked for one signal only", 1, fake_host_count(&f.host, CALL_AWAKE));
 
     test_group("settings during a signal");
-    sos_app_go_down(&f.app); tick(&f, SOS_HOLD_MS + 10); sos_app_go_up(&f.app);
+    hold_start(&f);
     sos_app_set_tab(&f.app, SOS_TAB_CUSTOM);
     sos_app_set_profile(&f.app, SOS_PROFILE_RESERVE);
     sos_app_set_brightness(&f.app, 15);
     ROW_INT("tab cannot change while signalling", SOS_TAB_SOS, f.app.tab);
     ROW_INT("profile cannot change while signalling", SOS_PROFILE_NORMAL, f.app.profile);
     ROW_INT("brightness cannot change while signalling", 80, f.app.brightness);
-    sos_app_go_down(&f.app); sos_app_go_up(&f.app);
+    sos_app_set_end(&f.app, 3, SOS_LOCK_OFF, 25);
+    ROW_INT("how it ends cannot change while signalling", 2, f.app.end_taps);
+    end_taps(&f);
+    sos_app_set_brightness(&f.app, 15);
+    ROW_INT("nor on the way back", 80, f.app.brightness);
+    tick(&f, SOS_RETURN_MS);
     sos_app_set_profile(&f.app, SOS_PROFILE_COUNT);
     ROW_INT("an invalid profile is ignored", SOS_PROFILE_NORMAL, f.app.profile);
 
@@ -97,7 +147,7 @@ void test_app(void)
     fix_init(&f);
     sos_app_set_tab(&f.app, SOS_TAB_CUSTOM);
     ROW_INT("custom tab with no text: no sequence", 1, sos_app_current_seq(&f.app) == NULL);
-    sos_app_go_down(&f.app); tick(&f, SOS_HOLD_MS + 10); sos_app_go_up(&f.app);
+    hold_start(&f);
     ROW_BOOL("hold GO with no text: no signal", false, sos_app_signalling(&f.app));
     ROW_INT("hold GO with no text: start result", SOS_START_EMPTY, f.app.last_start);
     ROW_BOOL("hold GO with no text: flagged for the UI", true, f.app.start_refused_empty);
@@ -124,10 +174,11 @@ void test_app(void)
     ROW_BOOL("empty text: nothing to send", false, f.app.custom_valid);
 
     sos_app_set_text(&f.app, "SOS 12");
-    sos_app_go_down(&f.app); tick(&f, SOS_HOLD_MS + 10); sos_app_go_up(&f.app);
+    hold_start(&f);
     ROW_BOOL("custom text signalling", true, sos_app_signalling(&f.app));
     ROW_INT("custom text: pass length 14 units gap, shown by the player", 14, f.app.player.seq.repeat_units);
-    sos_app_go_down(&f.app); sos_app_go_up(&f.app);
+    end_taps(&f);
+    tick(&f, SOS_RETURN_MS);
     ROW_BOOL("stopped", false, sos_app_signalling(&f.app));
     ROW_BOOL("phone restored", true, fake_host_pristine(&f.host) && f.host.backlight == 50);
 
