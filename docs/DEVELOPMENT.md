@@ -23,7 +23,7 @@ Two tests run:
 
 ## Screenshots
 
-`sos_render OUTPUT_DIR` writes `en-*.png` and `de-*.png` (480 x 800): both sections at rest and playing, a refused character, the note for a transliterated letter, a 64 character text, the two panels, the ruler at 100 %, the page on its way to the signal and back, one flash on and one flash off; and `dock-alone.png`, the Dock on a black screen. `sos_render --ref OUTPUT_DIR` writes the page in the states that are compared with its template. The committed set is in [screens/](screens/).
+`sos_render OUTPUT_DIR` writes `en-*.png` and `de-*.png` (480 x 800): the sections at rest and playing, a refused character, the note for a transliterated letter, a 64 character text, the two panels, the ruler at 100 %, the page on its way to the signal and back, one flash on and one flash off, the flashlight and the page that slides into it from both sides; and `dock-alone.png`, the Dock on a black screen. `sos_render OUTPUT_DIR en`, `de` or `ways` runs one part of it, so the three can run side by side; `ways` compares every movement with and without the pixel engine and looks through LVGL's memory for pictures of a text that should be gone. `sos_render --ref OUTPUT_DIR` writes the page in the states that are compared with its template. The committed set is in [screens/](screens/).
 
 ## The mock Dock
 

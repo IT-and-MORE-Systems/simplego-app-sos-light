@@ -3,7 +3,7 @@
 <h1 align="center">SimpleGo SOS Light</h1>
 
 <p align="center"><strong>A light signal App for the SimpleGo Phone: no bars, still a signal.</strong></p>
-<p align="center">It flashes SOS or your own Morse text across the whole screen, needs no network, and can pause radios and background apps to save power while it signals.</p>
+<p align="center">It flashes SOS or your own Morse text across the whole screen, or simply shines as a flashlight. It needs no network, and can pause radios and background apps to save power meanwhile.</p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="License AGPL-3.0">
@@ -22,10 +22,11 @@ SOS Light turns the screen into a signal light. Hold GO for a second: the lens f
 | Part | What it does |
 |---|---|
 | SOS | the distress prosign `...---...` as full-screen flashes, repeated until you end it. The page plays the message with a glass lens before you send anything |
+| Flashlight | one tap on its name, on its lamp, or GO held for a second: the lens grows into white and the screen stays white, without a dark pause and without a flash. It ends like the signal |
 | Custom Morse | your own text (up to 64 characters), with the live Morse pattern; ä, ö, ü and ß (also upper case) are sent as AE, OE, UE, SS, with a note under the field; any other character without a Morse code is refused with a hint that names it, never dropped |
-| Brightness | 10 % to 100 %, default 80 %; used as the backlight level for the flashes, the previous level is restored afterwards. While you move the ruler, the lens and the Morse row show the strength |
+| Brightness | 10 % to 100 %, default 80 %; used as the backlight level for the flashes and the flashlight, the previous level is restored afterwards. The lens and the row below it show the strength while you move the ruler, in Flashlight always |
 | Power profile | Normal (nothing paused), Saver (background apps suspended), Reserve (Wi-Fi, Bluetooth and background apps paused: fully offline while you signal) |
-| How the signal ends | a double tap (default) or a triple tap, and if you like no touch at all for the first 1, 5, 15 or 1 to 120 minutes |
+| How the signal ends | the same for the flashlight: a double tap (default) or a triple tap, and if you like no touch at all for the first 1, 5, 15 or 1 to 120 minutes |
 
 The App never switches a radio or the backlight itself. It asks the host through [core/include/sos_host.h](core/include/sos_host.h), and asks for everything to be restored on every way the signal can end: the taps, the App closed, a lock, an error. If the App ends without asking, the host restores by itself.
 
@@ -36,7 +37,7 @@ The App never switches a radio or the backlight itself. It asks the host through
 
 ## Screens
 
-English and German screenshots of every screen are in [docs/screens/](docs/screens/): both sections, the refused-character hint, the note for ä ö ü ß, the two panels, the way to the signal and back, one flash on and one flash off. The Dock in them is a mock of the host's Dock, built to the Dock reference and measured against it ([docs/dock/](docs/dock/)).
+English and German screenshots of every screen are in [docs/screens/](docs/screens/): the three sections, the refused-character hint, the note for ä ö ü ß, the two panels, the way to the signal and back, one flash on and one flash off, the section Flashlight on its way into light. The Dock in them is a mock of the host's Dock, built to the Dock reference and measured against it ([docs/dock/](docs/dock/)).
 
 ## Getting started
 
