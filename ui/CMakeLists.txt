@@ -32,7 +32,7 @@ add_library(sos_ui STATIC
     ${SOS_FONT_SOURCES}
     ${SOS_IMAGE_SOURCES})
 target_include_directories(sos_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/fonts ${CMAKE_CURRENT_SOURCE_DIR}/images)
-target_link_libraries(sos_ui PUBLIC sos_core lvgl)
+target_link_libraries(sos_ui PUBLIC sos_core lvgl ${SOS_MATH})
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     # our own code is held to the core's rules; the generated fonts and images are not
     set_source_files_properties(sos_ui.c sos_panel.c sos_stage.c sos_lens.c sos_row.c sos_ruler.c sos_draw.c sos_dock_mock.c

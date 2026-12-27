@@ -17,6 +17,11 @@ set(CMAKE_C_EXTENSIONS OFF)
 option(SOS_BUILD_TESTS "Build the PC tests of the core" ON)
 option(SOS_BUILD_UI "Build the LVGL UI and the PNG renderer (fetches LVGL 9.6.0)" ON)
 
+# the C library's maths, a library of its own on Unix
+if(UNIX)
+    set(SOS_MATH m)
+endif()
+
 # ---- core: portable C11, no allocation, no platform headers ---------------
 add_library(sos_core STATIC
     core/src/sos_morse.c
@@ -37,7 +42,7 @@ if(SOS_BUILD_TESTS)
         tests/test_morse.c tests/test_timing.c tests/test_flash.c
         tests/test_player.c tests/test_profiles.c tests/test_app.c tests/test_i18n.c tests/test_translit.c
         tests/test_end.c tests/test_film.c tests/test_saved.c tests/test_light.c)
-    target_link_libraries(sos_tests PRIVATE sos_core)
+    target_link_libraries(sos_tests PRIVATE sos_core ${SOS_MATH})
     target_compile_definitions(sos_tests PRIVATE __USE_MINGW_ANSI_STDIO=1
         SOS_VECTOR_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/vectors")
     if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
