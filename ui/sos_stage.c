@@ -265,7 +265,7 @@ static void page_row(uint8_t *d, int y)
 
 static struct {
     uint8_t *px;
-    int w, h, end;          /* the buffer, and the last row of the stage */
+    int w, h, end;          /* the buffer, and where the stage's rows in sight end */
 } F;
 
 /* rows [y1, y2) in one colour or from row py of a picture at x, with the
@@ -440,7 +440,7 @@ static int put_lens(int y1, int y2)
         const int top = S.cy * 16 - SOS_LENS_H * n / 2;             /* its first row, in 1/16 */
         const int k = LV_MAX(0, (y1 * 16 - top) / n), to_y = LV_MAX(0, (top + k * n + 8) / 16);
         int h = LV_MIN(SOS_LENS_H - k, ((LV_MIN(l2, y2) - to_y) * 16 + n - 1) / n);
-        h = LV_MIN(h, (F.h - to_y) * 16 / n);
+        h = LV_MIN(h, (F.end - to_y) * 16 / n);
         const sos_pic_t *lens = sos_lens_picture(S.lens);
         sos_job_t a = { .from = lens, .x = sx, .y = k, .w = w, .h = h, .mix = 256u - show,
                         .colour = show >= 256 ? 0 : sos_rgb_mix(SOS_C_BACKGROUND, S.fade_rgb, S.fade * 256u / (256u - show)),
@@ -490,13 +490,19 @@ static int put_lens(int y1, int y2)
     return 0;
 }
 
-static bool compose(const sos_fb_t *fb, const lv_area_t *a)
+/* Writes the rows of the stage that can be seen, and no other. The host's page
+ * ends above the Dock while that is in its place: what is below is not drawn
+ * again in this frame, and a row of the stage there would stay on the glass. */
+static bool compose(const sos_fb_t *fb)
 {
+    lv_area_t a;
+    lv_obj_get_coords(S.obj, &a);
+    if (!lv_obj_area_is_visible(S.obj, &a)) return false;       /* the part that shown() had drawn again */
     F.px = fb->px;
     F.w = (int)(fb->stride / SOS_PX);
     F.h = SOS_SCREEN_H;
-    F.end = lv_area_get_height(a);
-    if (F.w != W || fb->ox || fb->oy || a->x1 || a->y1) return false;
+    F.end = lv_area_get_height(&a);
+    if (F.w != W || fb->ox || fb->oy || a.x1 || a.y1 || lv_area_get_width(&a) != W) return false;
     const int m1 = LV_MAX(0, S.head_y + Y_HEAD_H), m2 = LV_MIN(S.low_y, F.end);
     aside_set(m1);
     if (S.text) {
@@ -558,7 +564,7 @@ static void draw_cb(lv_event_t *e)
     /* where more than the stage is drawn, the page under it is drawn too:
      * then its rows are drawn again, also when the frame was done before */
     if (sos_engine() && S.whole && fb.all) {
-        if (!S.done) S.done = compose(&fb, &a);
+        if (!S.done) S.done = compose(&fb);
         if (S.done) return;
     }
     const int32_t x1 = fb.clip.x1 - a.x1, n = lv_area_get_width(&fb.clip);

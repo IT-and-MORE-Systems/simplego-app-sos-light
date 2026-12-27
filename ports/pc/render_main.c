@@ -530,6 +530,157 @@ static void same_ways(void)
     g_engine = false;
 }
 
+/* ---- the page in the Phone ----------------------------------------------------
+ * There the App's page ends above the Dock, the Dock is no part of it, and only
+ * what changed is drawn again: a frame that writes over the Dock stays on the
+ * glass. The buffer is looked at as it is, nothing more is drawn for the look. */
+
+static lv_obj_t *g_page, *g_scr;
+static int g_dock_px;                   /* the Dock is down by this */
+static uint8_t g_dock_rest[W * SOS_DOCK_H * 3];
+
+static void phone_shift(void *ctx, int px)
+{
+    (void)ctx;
+    if (!g_dock_px != !px) {
+        lv_obj_set_height(g_page, px ? H : SOS_AREA_H);
+        lv_obj_set_height(g_scr, px ? H : SOS_AREA_H);
+    }
+    g_dock_px = px;
+    sos_dock_mock_shift(px);
+}
+
+static void phone_go_down(void *ctx) { (void)ctx; (void)sos_ui_go_down(); }
+static void phone_go_up(void *ctx) { (void)ctx; sos_app_go_up(&g_app); }
+
+/* rows of the Dock that are not on the glass where it stands; without GO, that
+ * is smaller under the finger */
+static int dock_lost(void)
+{
+    int lost = 0;
+    for (int y = SOS_AREA_H + g_dock_px; y < H; y++) {
+        const uint8_t *is = g_buf + (size_t)y * W * 3, *was = g_dock_rest + (size_t)(y - g_dock_px - SOS_AREA_H) * W * 3;
+        lost += memcmp(is, was, 180 * 3) != 0 || memcmp(is + 300 * 3, was + 300 * 3, 180 * 3) != 0;
+    }
+    return lost;
+}
+
+static int g_lost;                      /* frames with a part of it missing */
+
+static void phone_run(uint32_t ms)
+{
+    for (uint32_t t = 0; t < ms; t += 5) {
+        g_ms += 5;
+        lv_timer_handler();
+        lv_refr_now(NULL);              /* what is due, no more: a whole frame of what moved */
+        if (!sos_app_signalling(&g_app) && dock_lost()) g_lost++;
+    }
+}
+
+static void phone_tap(int x, int y)
+{
+    g_ptr.x = x; g_ptr.y = y; g_ptr.down = true; phone_run(60);
+    g_ptr.down = false; phone_run(60);
+}
+
+static void phone_hold(int x, int y, uint32_t ms)
+{
+    g_ptr.x = x; g_ptr.y = y; g_ptr.down = true; phone_run(ms);
+    g_ptr.down = false; phone_run(60);
+}
+
+/* on the way there, back again and at rest */
+static void dock_there(const char *way, bool lit)
+{
+    char what[128];
+    snprintf(what, sizeof what, "%s: there is light", way);
+    check(sos_app_signalling(&g_app) == lit, what);
+    if (g_lost) printf("  (%d frames without the whole Dock on the way there)\n", g_lost);
+    snprintf(what, sizeof what, "%s: the Dock goes down whole", way);
+    check(!g_lost, what);
+    g_lost = 0;
+    if (lit) {
+        phone_tap(240, 400);
+        phone_tap(240, 400);
+    }
+    phone_run(1500);
+    if (g_lost) printf("  (%d frames without the whole Dock on the way back)\n", g_lost);
+    snprintf(what, sizeof what, "%s: the Dock comes back whole", way);
+    check(!g_lost, what);
+    snprintf(what, sizeof what, "%s: and stands there after it", way);
+    check(g_app.phase == SOS_PH_PAGE && !g_dock_px && !dock_lost(), what);
+    g_lost = 0;
+}
+
+static void phone(bool engine_on)
+{
+    int gx, gy;
+    g_engine = engine_on;
+    printf("== the page in the Phone, %s the pixel engine\n", engine_on ? "with" : "without");
+    g_prefix = engine_on ? "phone-engine-" : "phone-";
+    sos_ui_destroy();
+    lv_obj_clean(lv_screen_active());
+    lv_display_set_buffers(g_disp, g_buf, NULL, (uint32_t)W * H * 3, LV_DISPLAY_RENDER_MODE_DIRECT);
+    fake_host_init(&g_host, 55);
+    const sos_app_cfg_t cfg = { .clock = { clock_cb, NULL }, .host = fake_host_iface(&g_host), .lang = SOS_LANG_EN };
+    sos_app_init(&g_app, &cfg);
+    lv_obj_set_scrollable(lv_screen_active(), false);       /* the Dock goes out of it */
+    g_page = lv_obj_create(lv_screen_active());
+    lv_obj_remove_style_all(g_page);
+    lv_obj_set_size(g_page, W, SOS_AREA_H);
+    lv_obj_set_scrollable(g_page, false);
+    g_scr = lv_obj_create(g_page);
+    const sos_tools_t tools = { .engine = engine, .fast = fast };
+    const sos_ui_cfg_t uc = { .on_close = close_cb, .decode = decode, .tools = g_engine ? &tools : NULL, .dock_shift = phone_shift };
+    sos_ui_create(g_scr, &g_app, &uc);
+    lv_obj_set_size(g_scr, W, SOS_AREA_H);
+    lv_obj_set_style_anim_duration(sos_ui_textarea(), 0, LV_PART_CURSOR);
+    const sos_dock_cbs_t cbs = { phone_go_down, phone_go_up, NULL };
+    (void)sos_dock_mock_bg(lv_screen_active());
+    sos_dock_mock_controls(lv_screen_active(), &cbs);
+    sos_dock_mock_go_center(&gx, &gy);
+    g_dock_px = 0;
+    step(1500);
+    memcpy(g_dock_rest, g_buf + (size_t)SOS_AREA_H * W * 3, sizeof g_dock_rest);
+    check(g_dock_rest[(40 * W + 8) * 3 + 1] || g_dock_rest[(46 * W + 20) * 3 + 1], "the Dock is on the glass when the App opens");
+    g_lost = 0;
+
+    phone_hold(gx, gy, SOS_HOLD_MS + SOS_PART_MS + 900);
+    dock_there("SOS by GO", true);
+    phone_tap(NAME_LIGHT, 98); phone_run(1500);
+    dock_there("the name Flashlight from SOS", true);
+    phone_tap(240, 270); phone_run(1500);
+    dock_there("a tap on the lamp", true);
+    phone_hold(gx, gy, SOS_HOLD_MS + SOS_PART_MS + 900);
+    dock_there("the flashlight by GO", true);
+    lv_textarea_set_text(sos_ui_textarea(), "SOS 12 HELP");
+    phone_tap(NAME_TEXT, 98); phone_run(1000);
+    phone_hold(gx, gy, SOS_HOLD_MS + SOS_PART_MS + 900);
+    dock_there("Custom Morse by GO", true);
+    phone_tap(NAME_LIGHT, 98); phone_run(1500);
+    dock_there("the name Flashlight from Custom Morse", true);
+    phone_tap(NAME_SOS, 98); phone_run(1000);
+    phone_hold(gx, gy, 700); phone_run(1000);
+    dock_there("GO let go early", false);
+    phone_tap(240, 565); phone_run(1000); phone_tap(240, 100); phone_run(1000);
+    dock_there("a panel", false);
+    /* no patience: taps on everything while the page comes back */
+    phone_tap(NAME_LIGHT, 98); phone_run(1200);
+    phone_tap(240, 400); phone_tap(240, 400);
+    for (int i = 0; i < 12; i++) phone_tap(i % 3 ? i % 3 == 1 ? NAME_LIGHT : gx : 240, i % 3 == 2 ? gy : i % 3 ? 98 : 400);
+    phone_run(1500);
+    dock_there("quick taps", sos_app_signalling(&g_app));
+    /* the App goes in the middle of the way, and is opened again */
+    phone_tap(NAME_SOS, 98); phone_run(1000);
+    phone_hold(gx, gy, SOS_HOLD_MS + 250);
+    sos_ui_destroy();
+    lv_refr_now(NULL);
+    check(!g_dock_px && !dock_lost(), "closed on the way to the light: the Dock is there");
+    lv_obj_clean(lv_screen_active());
+    lv_display_set_buffers(g_disp, g_buf, NULL, (uint32_t)W * H * 3, LV_DISPLAY_RENDER_MODE_FULL);
+    g_engine = false;
+}
+
 static bool page(void) { return g_app.phase == SOS_PH_PAGE && !sos_app_signalling(&g_app); }
 
 /* the flashlight between the two others */
@@ -1003,6 +1154,7 @@ int main(int argc, char **argv)
     if (!part[0] || !strcmp(part, "en")) { scenario(SOS_LANG_EN); flashlight(SOS_LANG_EN); }
     if (!part[0] || !strcmp(part, "de")) { scenario(SOS_LANG_DE); flashlight(SOS_LANG_DE); }
     if (!part[0] || !strcmp(part, "ways")) { same_ways(); wiped(); }
+    if (!part[0] || !strcmp(part, "phone")) { phone(false); phone(true); }
 
     printf("%d checks, %d failed\n", g_checks, g_fails);
     return g_fails ? 1 : 0;
